@@ -1,0 +1,4 @@
+# cross-spawn 7.0.6 (GHSA-ghv9-86vm-4v8m, Windows-only batch spawning): every patched 7.1.x release is younger
+# than the 7-day dependency cooldown until 2026-12-06. Temporary, expires on its own; removed with the 7.1.x move.
+CVE-2026-137199 exp:2026-12-08
+GHSA-ghv9-86vm-4v8m exp:2026-12-08

@@ -169,6 +169,14 @@
     },
     "patchedDependencies": {
       "samlify@2.15.1": "patches/samlify@2.15.1.patch"
+    },
+    "auditConfig": {
+      "ignoreCves": [
+        "CVE-2026-137199"
+      ],
+      "ignoreGhsas": [
+        "GHSA-ghv9-86vm-4v8m"
+      ]
     }
   }
 }
