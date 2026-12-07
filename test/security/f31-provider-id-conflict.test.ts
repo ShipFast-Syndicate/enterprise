@@ -8,7 +8,10 @@
 // victim provider is untouched.
 import { describe, expect, it } from "vitest";
 import { createOrg, makeAuth, signUpOwner } from "../helpers/auth";
-import { redactDatabaseError } from "../../src/server/db-errors";
+import type { AuthContext } from "better-auth";
+import { redactDatabaseError, withDatabaseErrorRedaction } from "../../src/server/db-errors";
+
+type Adapter = AuthContext["adapter"];
 
 const oidcConfig = {
   clientId: "c",
@@ -73,9 +76,51 @@ describe("a providerId owned by another organization", () => {
       register(evil.cookie, evilOrg, "evil.test"),
     ]);
     const statuses = results.map((r) => r.status).sort();
-    expect(statuses, "one wins, the loser is a client error, never a 500").toEqual([200, 422]);
-    const loser = results.find((r) => r.status === 422)!;
-    expect(await loser.json()).toEqual(CONFLICT);
+    // Since better-auth 1.7.29 `/sso/register` inserts inside a transaction, so
+    // SQLite serializes the writers: the loser either reads the winner's row
+    // (422) or is refused the write lock outright (SQLITE_BUSY, a 500 with no
+    // statement in it). A unique-index failure surfacing as a 500 is covered
+    // below, against the transaction wrapper itself.
+    expect(statuses[0], "exactly one registration wins").toBe(200);
+    const loser = results.find((r) => r.status !== 200)!;
+    const body = await loser.text();
+    expect(body, "the loser never carries SQL or its parameters").not.toMatch(
+      /insert into|params/i,
+    );
+    if (loser.status === 422) expect(JSON.parse(body)).toEqual(CONFLICT);
+    else expect(loser.status).toBe(500);
+  });
+});
+
+describe("withDatabaseErrorRedaction and a providerId conflict inside a transaction", () => {
+  it("a unique violation on the ssoProvider insert in the transaction adapter is upstream's 422", async () => {
+    const unique = Object.assign(
+      new Error(`Failed query: insert into "ssoProvider" params: secret`),
+      {
+        query: "insert into ssoProvider",
+        params: ["secret"],
+        cause: Object.assign(new Error("UNIQUE constraint failed: ssoProvider.providerId"), {
+          code: "SQLITE_CONSTRAINT_UNIQUE",
+        }),
+      },
+    );
+    const inner = {
+      create: async () => {
+        throw unique;
+      },
+    } as unknown as Adapter;
+    const adapter = {
+      transaction: (callback: (tx: Adapter) => Promise<unknown>) => callback(inner),
+    } as unknown as Adapter;
+    const wrapped = withDatabaseErrorRedaction(adapter);
+    const result = await wrapped
+      .transaction((tx) => tx.create({ model: "ssoProvider", data: {} }))
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(result).toMatchObject({ statusCode: 422, body: CONFLICT });
+    expect(JSON.stringify(result)).not.toContain("secret");
   });
 });
 

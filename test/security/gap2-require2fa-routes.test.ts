@@ -37,7 +37,7 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** `{ "<package>/dist/…": [routes] }` for every upstream build file that creates a session (directly or through the OAuth user-info helper). */
+/** `{ "<package>/dist/…": [routes] }` for every upstream build file that creates a session (directly, through the OAuth user-info helper, or through two-factor's `replaceSession`). */
 function sessionCreatingRoutes(): Record<string, string[]> {
   const modules = join(process.cwd(), "node_modules");
   const roots = [
@@ -56,7 +56,7 @@ function sessionCreatingRoutes(): Record<string, string[]> {
     }
     for (const file of files) {
       const source = readFileSync(file, "utf8");
-      if (!/createSession\(|handleOAuthUserInfo\(/.test(source)) continue;
+      if (!/createSession\(|handleOAuthUserInfo\(|replaceSession\(/.test(source)) continue;
       const routes = [...source.matchAll(/createAuthEndpoint\(\s*"([^"]+)"/g)].map((m) => m[1]!);
       table[file.slice(modules.length + 1)] = routes;
     }
@@ -142,6 +142,7 @@ const PINNED_ROUTES: Record<string, string[]> = {
     "/two-factor/send-otp",
     "/two-factor/verify-otp",
   ],
+  "better-auth/dist/plugins/two-factor/session.mjs": [],
   "better-auth/dist/plugins/two-factor/totp/index.mjs": [
     "/two-factor/get-totp-uri",
     "/two-factor/verify-totp",
