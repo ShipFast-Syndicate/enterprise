@@ -37,7 +37,7 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** `{ "<package>/dist/…": [routes] }` for every upstream build file that creates a session (directly or through the OAuth user-info helper). */
+/** `{ "<package>/dist/…": [routes] }` for every upstream build file that creates a session (directly, through the two-factor `replaceSession` helper or through the OAuth user-info helper). */
 function sessionCreatingRoutes(): Record<string, string[]> {
   const modules = join(process.cwd(), "node_modules");
   const roots = [
@@ -56,7 +56,7 @@ function sessionCreatingRoutes(): Record<string, string[]> {
     }
     for (const file of files) {
       const source = readFileSync(file, "utf8");
-      if (!/createSession\(|handleOAuthUserInfo\(/.test(source)) continue;
+      if (!/createSession\(|replaceSession\(|handleOAuthUserInfo\(/.test(source)) continue;
       const routes = [...source.matchAll(/createAuthEndpoint\(\s*"([^"]+)"/g)].map((m) => m[1]!);
       table[file.slice(modules.length + 1)] = routes;
     }
@@ -146,6 +146,7 @@ const PINNED_ROUTES: Record<string, string[]> = {
     "/two-factor/get-totp-uri",
     "/two-factor/verify-totp",
   ],
+  "better-auth/dist/plugins/two-factor/session.mjs": [],
   "better-auth/dist/plugins/two-factor/verify-two-factor.mjs": [],
   "better-auth/dist/plugins/username/index.mjs": ["/sign-in/username", "/is-username-available"],
   "@better-auth/passkey/dist/index.mjs": [
