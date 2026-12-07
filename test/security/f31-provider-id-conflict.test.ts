@@ -8,6 +8,7 @@
 // victim provider is untouched.
 import { describe, expect, it } from "vitest";
 import { createOrg, makeAuth, signUpOwner } from "../helpers/auth";
+import { isPg } from "../helpers/dialect";
 import { redactDatabaseError } from "../../src/server/db-errors";
 
 const oidcConfig = {
@@ -52,10 +53,11 @@ describe("a providerId owned by another organization", () => {
 
   // `@better-auth/sso` 1.7.29 files the provider inside a transaction. The
   // synchronous libsql driver cannot overlap two write transactions on one
-  // file: the loser fails at BEGIN with SQLITE_BUSY, before the unique index
-  // is reached, so this race cannot be staged here. The index-violation to 422
-  // mapping itself is pinned by the `redactDatabaseError` cases below.
-  it.skip("is 422 when the unique index, not the lookup, rejects the insert", async () => {
+  // file: on SQLite the loser fails at BEGIN with SQLITE_BUSY, before the unique
+  // index is reached, so the race is staged on Postgres only (`server-pg`; two
+  // pool connections really overlap on the CI job's server). The index-violation
+  // to 422 mapping itself is also pinned by the `redactDatabaseError` cases below.
+  it.skipIf(!isPg)("is 422 when the unique index, not the lookup, rejects the insert", async () => {
     const t = await makeAuth();
     const acme = await signUpOwner(t, "owner@acme.test");
     const { orgId: acmeOrg } = await createOrg(t, acme.cookie, "acme");
