@@ -6,7 +6,8 @@ import { IDP_CERT } from "./test/helpers/fixtures/saml-keys";
 // product-shaped harness, the preset, SCIM, policy, and the audit log
 // (golden vectors and hash chain included), and the 1.3 SSO options (the
 // resolver, the sign-in suite with its concurrent-first-login test, and the
-// operator domain verification).
+// operator domain verification), and the providerId unique-index race, which
+// needs two connections that really overlap (a real Postgres).
 const PG_CORE_SUITES = [
   "test/server/preset.test.ts",
   "test/server/policy.test.ts",
@@ -25,6 +26,7 @@ const PG_CORE_SUITES = [
   "test/security/sso-existing-users-only.test.ts",
   "test/security/sso-signup-backstop.test.ts",
   "test/security/sso-domain-operator.test.ts",
+  "test/security/f31-provider-id-conflict.test.ts",
   "test/pg/audit-concurrency.test.ts",
   "test/cli/cli-pg.test.ts",
 ];
