@@ -33,6 +33,12 @@ export interface VerifyOptions {
    * Off by default, so a deployment that did not opt in verifies as before.
    */
   entitlements?: boolean;
+  /**
+   * Also expect the three product feature tables (optional migration `0005` /
+   * Postgres `0003`). Off by default, so a deployment that did not opt in
+   * verifies as before. On Postgres their primary keys are checked too.
+   */
+  productFeatures?: boolean;
 }
 
 /**

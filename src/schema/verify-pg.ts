@@ -48,6 +48,16 @@ const EXPECTED_ENTITLEMENT_UNIQUES: ReadonlyArray<{ table: string; columns: read
   { table: "org_entitlement", columns: ["org_id"] },
 ];
 
+/** Only checked on opt-in (`verifyDatabase(client, { productFeatures: true })`): the three primary keys. */
+const EXPECTED_PRODUCT_FEATURE_UNIQUES: ReadonlyArray<{
+  table: string;
+  columns: readonly string[];
+}> = [
+  { table: "feature_workspace_setting", columns: ["workspace_id", "feature_key"] },
+  { table: "feature_profile_setting", columns: ["workspace_id", "profile", "feature_key"] },
+  { table: "feature_user_override", columns: ["workspace_id", "user_id", "feature_key"] },
+];
+
 interface UniqueRow {
   table_name: string;
   cols: string;
@@ -109,9 +119,11 @@ export async function verifyDatabasePg(
     set.add(row.cols);
     uniques.set(row.table_name, set);
   }
-  const uniquesToCheck = options.entitlements
-    ? [...EXPECTED_UNIQUES, ...EXPECTED_ENTITLEMENT_UNIQUES]
-    : EXPECTED_UNIQUES;
+  const uniquesToCheck = [
+    ...EXPECTED_UNIQUES,
+    ...(options.entitlements ? EXPECTED_ENTITLEMENT_UNIQUES : []),
+    ...(options.productFeatures ? EXPECTED_PRODUCT_FEATURE_UNIQUES : []),
+  ];
   for (const { table, columns } of uniquesToCheck) {
     const found = candidates(table).find((name) => tables.has(name));
     if (!found) continue; // already reported as a missing table

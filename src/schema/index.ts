@@ -126,7 +126,11 @@ export const productFeatureSchema = {
   featureUserOverride,
 };
 
-export { EXPECTED_TABLES, EXPECTED_ENTITLEMENT_TABLES } from "./expected";
+export {
+  EXPECTED_TABLES,
+  EXPECTED_ENTITLEMENT_TABLES,
+  EXPECTED_PRODUCT_FEATURE_TABLES,
+} from "./expected";
 export { verifyDatabase, type MissingItem, type VerifyOptions, type VerifyResult } from "./verify";
 export { applyMigration, type ApplyMigrationOptions } from "./migrate";
 export { applyMigrationPg, type ApplyMigrationPgOptions } from "./migrate-pg";
