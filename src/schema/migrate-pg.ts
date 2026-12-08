@@ -24,16 +24,27 @@ import type { PgClient } from "./pg-client";
 export const PG_MIGRATION_FILES = ["0001_enterprise.sql"] as const;
 
 /**
- * Postgres migrations applied only on opt-in: `0002_org_entitlement.sql`, for
- * `entitlements: { store: "table" }` (`applyMigrationPg(client, { entitlements:
- * true })`). Not in `PG_MIGRATION_FILES`, so a deployment that does not opt in
- * is never asked to apply or verify it.
+ * Postgres migrations applied only on opt-in, each with its own option:
+ * `0002_org_entitlement.sql` for `entitlements: { store: "table" }` and
+ * `0003_product_features.sql` for the product feature tables
+ * (`applyMigrationPg(client, { productFeatures: true })`). Not in
+ * `PG_MIGRATION_FILES`, so a deployment that does not opt in is never asked to
+ * apply or verify them. Postgres numbers its own sequence.
  */
-export const OPTIONAL_PG_MIGRATION_FILES = ["0002_org_entitlement.sql"] as const;
+export const OPTIONAL_PG_MIGRATIONS = [
+  { file: "0002_org_entitlement.sql", option: "entitlements" },
+  { file: "0003_product_features.sql", option: "productFeatures" },
+] as const;
+
+export const OPTIONAL_PG_MIGRATION_FILES: readonly string[] = OPTIONAL_PG_MIGRATIONS.map(
+  (migration) => migration.file,
+);
 
 export interface ApplyMigrationPgOptions {
   /** Also create `org_entitlement` (`0002`) — for `entitlements: { store: "table" }`. */
   entitlements?: boolean;
+  /** Also create the three product feature tables (`0003`). */
+  productFeatures?: boolean;
 }
 
 export function pgMigrationFilePath(file: string = PG_MIGRATION_FILES[0]): string {
@@ -60,9 +71,10 @@ export async function applyMigrationPg(
   client: PgClient,
   options: ApplyMigrationPgOptions = {},
 ): Promise<void> {
-  const files = options.entitlements
-    ? [...PG_MIGRATION_FILES, ...OPTIONAL_PG_MIGRATION_FILES]
-    : PG_MIGRATION_FILES;
+  const files: readonly string[] = [
+    ...PG_MIGRATION_FILES,
+    ...OPTIONAL_PG_MIGRATIONS.filter((migration) => options[migration.option]).map((m) => m.file),
+  ];
   const sql = files.map((file) => readFileSync(pgMigrationFilePath(file), "utf8")).join("\n");
 
   for (const statement of splitStatements(sql)) {

@@ -8,7 +8,7 @@ export const allowed = [
   /^package\.json$/,
   /^README\.md$/,
   /^LICENSE$/,
-  /^dist\/(server|schema|client|portal|cli)\/index\.(js|d\.ts)$/,
+  /^dist\/(server|schema|client|portal|features|cli)\/index\.(js|d\.ts)$/,
   // tsup's shared chunks (hashed names), JavaScript or declarations only.
   /^dist\/[\w-]+\.(js|d\.ts)$/,
   /^dist\/schema\/pg\/index\.(js|d\.ts)$/,
@@ -24,7 +24,7 @@ export const required = [
   "sql/pg/0001_enterprise.sql",
   "dist/schema/pg/index.js",
   "dist/schema/pg/index.d.ts",
-  ...["server", "schema", "client", "portal", "cli"].flatMap((entry) => [
+  ...["server", "schema", "client", "portal", "features", "cli"].flatMap((entry) => [
     `dist/${entry}/index.js`,
     `dist/${entry}/index.d.ts`,
   ]),

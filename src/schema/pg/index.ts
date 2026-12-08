@@ -12,6 +12,7 @@
 // native `text[]` and `group_role_map` a `jsonb` object; timestamps are
 // `timestamptz` read back as `Date`.
 
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -19,6 +20,8 @@ import {
   json,
   jsonb,
   pgTable,
+  primaryKey,
+  check,
   text,
   timestamp,
   uniqueIndex,
@@ -104,5 +107,55 @@ export const orgEntitlement = pgTable("org_entitlement", {
   updatedBy: text("updated_by"),
 });
 
+// Optional product feature access (migration `0003_product_features.sql`; the
+// SQLite counterpart is `0005`). Not part of `enterpriseSchema`: spread
+// `productFeatureSchema` in when opted in. No foreign keys.
+export const featureWorkspaceSetting = pgTable(
+  "feature_workspace_setting",
+  {
+    workspaceId: text("workspace_id").notNull(),
+    featureKey: text("feature_key").notNull(),
+    enabled: boolean("enabled").notNull(),
+    updatedByUserId: text("updated_by_user_id"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.featureKey] })],
+);
+
+// The CHECK list repeats `PROFILE_TYPES` (`src/features/profile.ts`); a test keeps them equal.
+export const featureProfileSetting = pgTable(
+  "feature_profile_setting",
+  {
+    workspaceId: text("workspace_id").notNull(),
+    profile: text("profile").notNull(),
+    featureKey: text("feature_key").notNull(),
+    enabled: boolean("enabled").notNull(),
+    updatedByUserId: text("updated_by_user_id"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.profile, t.featureKey] }),
+    check("feature_profile_setting_profile_check", sql`profile in ('member', 'studio', 'guest')`),
+  ],
+);
+
+export const featureUserOverride = pgTable(
+  "feature_user_override",
+  {
+    workspaceId: text("workspace_id").notNull(),
+    userId: text("user_id").notNull(),
+    featureKey: text("feature_key").notNull(),
+    enabled: boolean("enabled").notNull(),
+    updatedByUserId: text("updated_by_user_id"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId, t.featureKey] })],
+);
+
 export const enterpriseSchema = { orgPolicy, auditEvent, enterpriseScimMember };
 export const orgEntitlementSchema = { orgEntitlement };
+export const productFeatureSchema = {
+  featureWorkspaceSetting,
+  featureProfileSetting,
+  featureUserOverride,
+};

@@ -246,9 +246,42 @@ export const EXPECTED_ENTITLEMENT_TABLES: Record<string, string[]> = {
   org_entitlement: ["id", "org_id", "features", "updated_at", "updated_by"],
 };
 
+// Tables of the optional product feature access (migration `0005` / Postgres
+// `0003`). Opt in with `verifyDatabase(client, { productFeatures: true })`.
+export const EXPECTED_PRODUCT_FEATURE_TABLES: Record<string, string[]> = {
+  feature_workspace_setting: [
+    "workspace_id",
+    "feature_key",
+    "enabled",
+    "updated_by_user_id",
+    "updated_at",
+  ],
+  feature_profile_setting: [
+    "workspace_id",
+    "profile",
+    "feature_key",
+    "enabled",
+    "updated_by_user_id",
+    "updated_at",
+  ],
+  feature_user_override: [
+    "workspace_id",
+    "user_id",
+    "feature_key",
+    "enabled",
+    "updated_by_user_id",
+    "updated_at",
+  ],
+};
+
 /** The tables to check: the default contract, plus the opt-in ones. */
-export function expectedTables(options: { entitlements?: boolean } = {}): Record<string, string[]> {
-  return options.entitlements
-    ? { ...EXPECTED_TABLES, ...EXPECTED_ENTITLEMENT_TABLES }
-    : EXPECTED_TABLES;
+export function expectedTables(
+  options: { entitlements?: boolean; productFeatures?: boolean } = {},
+): Record<string, string[]> {
+  if (!options.entitlements && !options.productFeatures) return EXPECTED_TABLES;
+  return {
+    ...EXPECTED_TABLES,
+    ...(options.entitlements ? EXPECTED_ENTITLEMENT_TABLES : {}),
+    ...(options.productFeatures ? EXPECTED_PRODUCT_FEATURE_TABLES : {}),
+  };
 }

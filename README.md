@@ -8,10 +8,12 @@ framework-agnostic admin portal — as one package with four subpath entry point
 
 ## Status
 
-**v1.2.** Server plugins, schema/CLI, client helpers, and all seven portal elements are
-implemented and tested (1494 tests, the core suites on both SQLite and Postgres). Postgres,
-the staff-managed entitlement table and staff-only organization creation are optional and
-additive: upgrading from 1.1.x, read [`docs/upgrading-to-1.2.md`](./docs/upgrading-to-1.2.md).
+**v1.4.** Server plugins, schema/CLI, client helpers, all seven portal elements and the pure
+product-feature resolver are implemented and tested (the core suites on both SQLite and
+Postgres). Postgres, the staff-managed entitlement table, staff-only organization creation and
+the product feature tables are optional and additive: upgrading from 1.3.x, read
+[`docs/upgrading-to-1.4.md`](./docs/upgrading-to-1.4.md); from 1.1.x, read
+[`docs/upgrading-to-1.2.md`](./docs/upgrading-to-1.2.md).
 Upgrading from 1.0.x or 0.1.x: read
 [`docs/upgrading-to-1.1.md`](./docs/upgrading-to-1.1.md) first — every change is on by default,
 a few change what existing users see, and a product that replaces one of the preset's plugins
@@ -73,6 +75,7 @@ dev toolchain).
 | `@alphabros/enterprise/schema/pg` | Postgres Drizzle tables (`pg-core`); see "Postgres" below         |
 | `@alphabros/enterprise/client`    | better-auth client plugins + home-realm login helpers             |
 | `@alphabros/enterprise/portal`    | Lit web components for a security-settings admin UI               |
+| `@alphabros/enterprise/features`  | Pure product-feature resolver and types; no peers, runs anywhere  |
 | `ab-enterprise` (bin)             | CLI: `migrate`, `verify`, `audit-verify` (Node-only)              |
 
 ### Postgres (schema only)
@@ -93,6 +96,8 @@ is safe, every statement is idempotent), so run it once per deploy. The CLI take
 `sql/pg/0002_org_entitlement.sql` (the staff-managed entitlement table,
 [below](#staff-managed-entitlement-table)) is applied only by `applyMigrationPg(client, { entitlements: true })`
 and checked only by `verifyDatabase(client, { entitlements: true })`; the default calls skip it.
+The optional `sql/pg/0003_product_features.sql` ([below](#product-features)) is the same kind of
+opt-in, with `{ productFeatures: true }`.
 
 Upgrading from 0.1 requires new SCIM tables, a separate credential HMAC secret and
 IdP reprovisioning. Read [the migration guide](./docs/migration-1-7.md) first.
@@ -295,6 +300,103 @@ enterprisePreset({
 
 Details and the relation to upstream's `allowUserToCreateOrganization`:
 [`docs/security.md`](./docs/security.md#staff-only-organization-creation-and-metadata).
+
+## Product features
+
+`@alphabros/enterprise/features` decides whether a part of **a product** (a feature the product
+owns, such as `publishr.ai_generate`) is switched on for a person. It is not the entitlement layer
+above: entitlements gate this package's own security features (`sso`, `scim`, ...) per
+organization; product features are a product's own keys, switched per workspace, per profile type
+and per user. The two never share code, names or tables, and nothing here is re-exported from
+`/server`.
+
+The module is pure TypeScript with relative imports only (no better-auth, Drizzle or database, no
+peer dependency), so it works in a product where enterprise is disabled.
+
+**Three levels, one rule.** For a person, a feature key and the person's profile type:
+
+1. The workspace has the feature when its level 1 row says so, else when the catalogue's
+   `workspaceDefault` says so. If it does not, the feature is **off** for everyone below
+   (`source: "workspace"`): the workspace is a cap.
+2. Otherwise a per-user override wins (`source: "user"`),
+3. else the workspace's row for the person's profile type (`source: "workspace-profile"`),
+4. else the catalogue's default for that profile type (`source: "default"`).
+
+A stored user override of `true` under a workspace that lacks the feature stays stored but has no
+effect; the decision says so with `inactiveOverride: true`. `false` is a value, never an absence:
+only a missing row (or `undefined`) falls through to the level above.
+
+```ts
+import {
+  isWorkspaceAvailable,
+  resolveAllFeatures,
+  resolveFeature,
+  resolveProfile,
+  type FeatureCatalogue,
+} from "@alphabros/enterprise/features";
+
+const catalogue = {
+  "app.ai": {
+    group: "Writing",
+    workspaceDefault: true,
+    profileDefaults: { member: true, studio: true, guest: false },
+  },
+  "app.replies": {
+    group: "Publishing",
+    workspaceDefault: false,
+    profileDefaults: { member: true, studio: true, guest: false },
+  },
+} satisfies FeatureCatalogue<"app.ai" | "app.replies">;
+
+// Rows are read from your own database (the three tables below): only the rows of
+// this workspace, and, for levels 2 and 3, of the person's profile and of the person.
+const settings = { workspace: {}, profile: { "app.ai": true }, user: {} };
+const profile = resolveProfile({ workspaceProfile: "guest", ownerProfile: null });
+
+resolveFeature(catalogue, settings, profile, "app.ai");
+// { enabled: true, source: "workspace-profile", inactiveOverride: false }
+resolveAllFeatures(catalogue, settings, profile); // exactly the catalogue's keys
+```
+
+- Rollout rule: declare every feature that already exists with all defaults on, so turning the
+  system on changes nothing for anyone.
+- Background jobs (scheduled publishing, imports) call `isWorkspaceAvailable(catalogue,
+workspaceRows, key)`: level 1 only, so a person changing profile never silently breaks work that
+  was already approved.
+- An unknown key throws (`Unknown feature key "..."`); rows stored for keys that are no longer in the
+  catalogue are ignored. `resolveFeature` takes the already resolved profile type: first match wins
+  between the workspace profile, the owner tenant's profile and `guest`.
+- A profile read from a TEXT column may be anything: pass it through `isProfileType` first.
+  `PROFILE_TYPES` is `member`, `studio`, `guest`.
+
+**Tables** (optional, in your product's database): `feature_workspace_setting`
+(`workspace_id`, `feature_key`, `enabled`, `updated_by_user_id`, `updated_at`),
+`feature_profile_setting` (adds `profile`, checked to be one of the three types) and
+`feature_user_override` (adds `user_id`). A row exists only when someone changed something. There
+are no foreign keys, because products name their workspace table differently: add your own to it.
+Upserts, audit events, caching and the endpoints and screens that write these rows belong to your
+product; this package ships no endpoint and no UI for them.
+
+They are an opt-in migration (SQLite `0005_product_features.sql`, Postgres
+`0003_product_features.sql`), like `org_entitlement`: a deployment that does not opt in sees no
+schema change and the same `verify`.
+
+```sh
+# New install: the package migrations and this one.
+ab-enterprise migrate --out ./drizzle/migrations --product-features
+# A product whose package tables came from its own migration: just this file.
+ab-enterprise migrate --out ./drizzle/migrations --from 0005
+# Postgres (numbered 0003 there).
+ab-enterprise migrate --out ./drizzle/migrations --dialect pg --product-features
+# Check the three tables (and, on Postgres, their primary keys).
+ab-enterprise verify --product-features
+```
+
+Without the CLI: `applyMigration(client, { productFeatures: true })` or
+`applyMigrationPg(client, { productFeatures: true })` from `@alphabros/enterprise/schema`, and
+`verifyDatabase(client, { productFeatures: true })`. For Drizzle, spread `productFeatureSchema`
+from `@alphabros/enterprise/schema` (or `/schema/pg`) into your schema. Upgrade notes:
+[`docs/upgrading-to-1.4.md`](./docs/upgrading-to-1.4.md).
 
 ## Quick start — client
 
@@ -551,6 +653,12 @@ ab-enterprise migrate --out ./drizzle/migrations --from 0002
 ab-enterprise migrate --out ./drizzle/migrations --entitlements
 ab-enterprise migrate --out ./drizzle/migrations --from 0004
 
+# Opt-in 0005 (the three product feature tables, see "Product features") works the
+# same way with its own flag: --product-features, or --from 0005 for just that file.
+# Each flag writes only its own migration; --entitlements never writes 0005.
+ab-enterprise migrate --out ./drizzle/migrations --product-features
+ab-enterprise migrate --out ./drizzle/migrations --from 0005
+
 # A plain run (no --from) is for a new install, or a folder whose 0002 this
 # command wrote. It refuses, writing nothing, a folder holding an
 # *enterprise*.sql file this command did not write, or this command's 0001
@@ -567,7 +675,8 @@ ab-enterprise verify --url $TURSO_DATABASE_URL --token $TURSO_AUTH_TOKEN
 # Prefer TURSO_DATABASE_URL / TURSO_AUTH_TOKEN env vars over --url/--token —
 # CLI flags are visible in `ps` output and shell history.
 # A deployment with `entitlements: { store: "table" }` adds --entitlements, which
-# also expects `org_entitlement`; without it that table is not checked.
+# also expects `org_entitlement`; without it that table is not checked. --product-features
+# does the same for the three `feature_*` tables.
 
 # Recompute an org's audit_event hash chain and confirm nothing was tampered
 # with (within the retention window — see docs/security.md). A keyed chain
@@ -585,7 +694,7 @@ URL without a password, and `--dialect pg` with no URL at all uses the `PG*` env
 variables. The driver is `pg` (an optional peer — install it next to this package).
 
 ```sh
-ab-enterprise migrate --dialect pg --out ./drizzle/migrations    # sql/pg/0001 (+ 0002 with --entitlements)
+ab-enterprise migrate --dialect pg --out ./drizzle/migrations    # sql/pg/0001 (+ 0002 with --entitlements, 0003 with --product-features)
 AB_DATABASE_URL=postgres://... ab-enterprise verify              # also checks metadata is json + unique indexes
 AB_DATABASE_URL=postgres://... AB_AUDIT_CHAIN_KEY=... ab-enterprise audit-verify --org org_123
 ```
@@ -615,6 +724,8 @@ memory adapter has no native transactions); see `docs/sso.md`, "SSO on Cloudflar
 - [`docs/security.md`](./docs/security.md) — patched SCIM migration, secrets/token storage,
   policy enforcement, API keys, audit coverage and chain limits, retention/GDPR, and this
   package's trusted-publishing setup.
+- [`docs/upgrading-to-1.4.md`](./docs/upgrading-to-1.4.md) — upgrading from 1.3.x: the pure
+  `@alphabros/enterprise/features` resolver and the opt-in product feature tables.
 - [`docs/upgrading-to-1.3.md`](./docs/upgrading-to-1.3.md) — upgrading from 1.2.x: the opt-in SSO
   options (pre-provisioned users only, no automatic org joins, ID-token claim checks, operator
   domain verification) and their new error codes.
