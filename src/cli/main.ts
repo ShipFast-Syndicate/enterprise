@@ -21,12 +21,14 @@
 //                                        the PG* variables apply. Needs the `pg`
 //                                        package (an optional peer). pg migrate
 //                                        emits sql/pg (0001; --entitlements adds
-//                                        0002 org_entitlement); pg verify also
+//                                        0002 org_entitlement, --product-features
+//                                        adds 0003 product_features); pg verify also
 //                                        checks audit_event.metadata is json and
 //                                        the unique indexes; pg audit-verify reads
 //                                        json metadata as objects and timestamptz
 //                                        created_at as Dates.
 //   ab-enterprise migrate --out <dir> [--from <NNNN>] [--entitlements]
+//                              [--product-features]
 //                                        write every package migration the
 //                                        folder does not hold yet (0001, 0002,
 //                                        0003, ...; with --from, only those
@@ -43,13 +45,19 @@
 //                                        writes the optional 0004
 //                                        (org_entitlement), for a deployment
 //                                        with entitlements: { store: "table" };
+//                                        --product-features (or --from 0005)
+//                                        writes the optional 0005 (the three
+//                                        feature_* tables) the same way; each
+//                                        flag writes only its own migration;
 //                                        a plain run, and --from 0003, never do
-//   ab-enterprise verify [--url] [--token] [--entitlements]
+//   ab-enterprise verify [--url] [--token] [--entitlements] [--product-features]
 //                                        check a live database against
 //                                        EXPECTED_TABLES, one line per
 //                                        missing table/column; exit 1 if
 //                                        anything is missing. --entitlements
-//                                        also expects org_entitlement
+//                                        also expects org_entitlement;
+//                                        --product-features also expects the
+//                                        three feature_* tables
 //   ab-enterprise audit-verify --org <id> [--url] [--token]
 //                              [--expect-head <seq>:<hash> | <head JSON>]
 //                                        verify an org's audit_event hash
@@ -68,9 +76,9 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { createClient, type Row } from "@libsql/client";
 import { verifyDatabase } from "../schema/verify";
-import { MIGRATION_FILES, OPTIONAL_MIGRATION_FILES, migrationFilePath } from "../schema/migrate";
+import { MIGRATION_FILES, OPTIONAL_MIGRATIONS, migrationFilePath } from "../schema/migrate";
 import {
-  OPTIONAL_PG_MIGRATION_FILES,
+  OPTIONAL_PG_MIGRATIONS,
   PG_MIGRATION_FILES,
   pgMigrationFilePath,
 } from "../schema/migrate-pg";
@@ -87,14 +95,14 @@ import { openPgClient, selectDialect, type CliDialect, type OpenPgClient } from 
 
 /**
  * The migrations of one dialect: the files `migrate` emits (optional ones
- * last — only a plain `migrate` / `verify` leaves them out, `--entitlements`
- * opts in), where each is read from, and the drizzle snapshot version its
- * journal entries carry.
+ * last — a plain `migrate` / `verify` leaves them out; each opts in with its
+ * own flag: `--entitlements`, `--product-features`), where each is read from,
+ * and the drizzle snapshot version its journal entries carry.
  */
 interface MigrationSet {
   dialect: CliDialect;
   files: readonly string[];
-  optional: readonly string[];
+  optional: readonly { file: string; option: "entitlements" | "productFeatures" }[];
   all: readonly string[];
   pathOf: (file: string) => string;
   journalVersion: string;
@@ -103,8 +111,8 @@ interface MigrationSet {
 const SQLITE_SET: MigrationSet = {
   dialect: "sqlite",
   files: MIGRATION_FILES,
-  optional: OPTIONAL_MIGRATION_FILES,
-  all: [...MIGRATION_FILES, ...OPTIONAL_MIGRATION_FILES],
+  optional: OPTIONAL_MIGRATIONS,
+  all: [...MIGRATION_FILES, ...OPTIONAL_MIGRATIONS.map((m) => m.file)],
   pathOf: migrationFilePath,
   journalVersion: "6",
 };
@@ -112,8 +120,8 @@ const SQLITE_SET: MigrationSet = {
 const PG_SET: MigrationSet = {
   dialect: "pg",
   files: PG_MIGRATION_FILES,
-  optional: OPTIONAL_PG_MIGRATION_FILES,
-  all: [...PG_MIGRATION_FILES, ...OPTIONAL_PG_MIGRATION_FILES],
+  optional: OPTIONAL_PG_MIGRATIONS,
+  all: [...PG_MIGRATION_FILES, ...OPTIONAL_PG_MIGRATIONS.map((m) => m.file)],
   pathOf: pgMigrationFilePath,
   journalVersion: "7",
 };
@@ -444,6 +452,7 @@ function cmdMigrate(argv: string[]): number {
       out: { type: "string" },
       from: { type: "string" },
       entitlements: { type: "boolean" },
+      "product-features": { type: "boolean" },
       dialect: { type: "string" },
     },
   });
@@ -460,7 +469,7 @@ function cmdMigrate(argv: string[]): number {
   }
   const set = requested === "pg" ? PG_SET : SQLITE_SET;
   const numbers = set.files.map(migrationNumber);
-  const optionalNumbers: readonly string[] = set.optional.map(migrationNumber);
+  const optionalNumbers: readonly string[] = set.optional.map((m) => migrationNumber(m.file));
   const from = values.from;
   if (from !== undefined && !numbers.includes(from) && !optionalNumbers.includes(from)) {
     console.error(
@@ -471,15 +480,23 @@ function cmdMigrate(argv: string[]): number {
   const outDir = values.out;
   mkdirSync(outDir, { recursive: true });
 
-  // The optional migrations are written only on request: `--entitlements`, or
-  // a `--from` that names an optional migration itself (`--from 0004`). A
-  // `--from 0003` upgrade from 1.0.x does not pick them up.
-  const withOptional =
-    values.entitlements === true || (from !== undefined && optionalNumbers.includes(from));
+  // Each optional migration is written only on its own request: its flag
+  // (`--entitlements` for 0004, `--product-features` for 0005), or a `--from`
+  // that names it (`--from 0004`). Asking for one never writes another, and a
+  // `--from 0003` upgrade from 1.0.x picks up none of them.
+  const flags = {
+    entitlements: values.entitlements === true,
+    productFeatures: values["product-features"] === true,
+  };
+  const requestedOptional = new Set(
+    set.optional
+      .filter((m) => flags[m.option] || migrationNumber(m.file) === from)
+      .map((m) => m.file),
+  );
   const selected = set.all.filter(
     (file) =>
       (from === undefined || migrationNumber(file) >= from) &&
-      (withOptional || !optionalNumbers.includes(migrationNumber(file))),
+      (!optionalNumbers.includes(migrationNumber(file)) || requestedOptional.has(file)),
   );
   for (const file of selected) {
     const state = emissionState(outDir, file, set);
@@ -561,6 +578,7 @@ async function cmdVerify(argv: string[], deps: CliDeps): Promise<number> {
       url: { type: "string" },
       token: { type: "string" },
       entitlements: { type: "boolean" },
+      "product-features": { type: "boolean" },
       dialect: { type: "string" },
     },
   });
@@ -579,6 +597,7 @@ async function cmdVerify(argv: string[], deps: CliDeps): Promise<number> {
     try {
       const { ok, missing } = await verifyDatabasePg(client, {
         entitlements: values.entitlements === true,
+        productFeatures: values["product-features"] === true,
       });
       for (const item of missing) {
         const subject = item.column ? `${item.table}.${item.column}` : item.table;
@@ -609,6 +628,7 @@ async function cmdVerify(argv: string[], deps: CliDeps): Promise<number> {
   try {
     const { ok, missing } = await verifyDatabase(client, {
       entitlements: values.entitlements === true,
+      productFeatures: values["product-features"] === true,
     });
     for (const item of missing) {
       console.log(
@@ -701,7 +721,7 @@ async function cmdAuditVerify(argv: string[], deps: CliDeps): Promise<number> {
 }
 
 const USAGE =
-  "usage: ab-enterprise migrate --out <dir> [--from <NNNN>] [--entitlements] [--dialect sqlite|pg] | verify [--url <url>] [--token <t>] [--entitlements] [--dialect sqlite|pg] | audit-verify --org <id> [--url <url>] [--token <t>] [--expect-head <seq>:<hash>] [--dialect sqlite|pg]";
+  "usage: ab-enterprise migrate --out <dir> [--from <NNNN>] [--entitlements] [--product-features] [--dialect sqlite|pg] | verify [--url <url>] [--token <t>] [--entitlements] [--product-features] [--dialect sqlite|pg] | audit-verify --org <id> [--url <url>] [--token <t>] [--expect-head <seq>:<hash>] [--dialect sqlite|pg]";
 
 /** What the commands read from outside the process — replaceable by a test. */
 export interface CliDeps {

@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import type { GenericEndpointContext } from "better-auth";
 import { main, type CliDeps } from "../../src/cli/main";
+import { applyMigrationPg } from "../../src/schema";
 import { epochMs, parseExpectedHead, toAuditRow } from "../../src/cli/audit";
 import { isPostgresUrl, selectDialect, urlCarriesPassword } from "../../src/cli/pg";
 import { compactChain, writeAudit } from "../../src/server/audit/chain";
@@ -393,6 +394,18 @@ describe.skipIf(!isPg)("ab-enterprise on Postgres: a chain written by the audit 
   });
 });
 
+describe.skipIf(!isPg)("ab-enterprise verify --product-features (pg)", () => {
+  it("expects the feature tables on Postgres only when asked", async () => {
+    const t = await makeAuth();
+    expect(await runCli(["verify"], pgDeps(t))).toMatchObject({ code: 0 });
+    const missing = await runCli(["verify", "--product-features"], pgDeps(t));
+    expect(missing.code).toBe(1);
+    expect(missing.out).toContain("missing table: feature_workspace_setting");
+    await applyMigrationPg(t.pg!, { productFeatures: true });
+    expect(await runCli(["verify", "--product-features"], pgDeps(t))).toMatchObject({ code: 0 });
+  });
+});
+
 describe("ab-enterprise migrate --dialect pg", () => {
   const dirs: string[] = [];
   const scratch = () => {
@@ -431,6 +444,40 @@ describe("ab-enterprise migrate --dialect pg", () => {
       "0000_enterprise.sql",
       "0001_enterprise_0002_org_entitlement.sql",
     ]);
+  });
+
+  it("--product-features writes the optional Postgres 0003; --from 0003 writes only it", async () => {
+    const flag = scratch();
+    expect(
+      (await runCli(["migrate", "--out", flag, "--dialect", "pg", "--product-features"])).code,
+    ).toBe(0);
+    expect(readdirSync(flag).sort()).toEqual([
+      "0000_enterprise.sql",
+      "0001_enterprise_0003_product_features.sql",
+    ]);
+    const sql = readFileSync(join(flag, "0001_enterprise_0003_product_features.sql"), "utf8");
+    expect(sql).toContain("timestamptz");
+    expect(sql).toContain("--> statement-breakpoint");
+
+    const both = scratch();
+    await runCli([
+      "migrate",
+      "--out",
+      both,
+      "--dialect",
+      "pg",
+      "--entitlements",
+      "--product-features",
+    ]);
+    expect(readdirSync(both).sort()).toEqual([
+      "0000_enterprise.sql",
+      "0001_enterprise_0002_org_entitlement.sql",
+      "0002_enterprise_0003_product_features.sql",
+    ]);
+
+    const from = scratch();
+    await runCli(["migrate", "--out", from, "--dialect", "pg", "--from", "0003"]);
+    expect(readdirSync(from)).toEqual(["0000_enterprise_0003_product_features.sql"]);
   });
 
   it("registers entries in an existing drizzle journal with the pg snapshot version", async () => {
