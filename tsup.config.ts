@@ -38,6 +38,7 @@ export default defineConfig({
     "schema/pg/index": "src/schema/pg/index.ts",
     "client/index": "src/client/index.ts",
     "portal/index": "src/portal/index.ts",
+    "features/index": "src/features/index.ts",
     "cli/index": "src/cli/index.ts",
   },
   format: ["esm"],

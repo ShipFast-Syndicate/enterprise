@@ -119,13 +119,13 @@ export const GATE_ORG_SOURCES: Record<string, GateOrgSource> = {
     kind: "request",
     fields: [body("organizationId")],
     activeOrganization: false,
-    refs: [`${SSO}:3379`, `${SSO}:3528`],
+    refs: [`${SSO}:3340`, `${SSO}:3503`],
   },
   // `checkProviderAccess(ctx, body.providerId)` / `ctx.body.providerId`.
-  "/sso/request-domain-verification": { kind: "provider", refs: [`${SSO}:2562`] },
-  "/sso/verify-domain": { kind: "provider", refs: [`${SSO}:2600`] },
-  "/sso/update-provider": { kind: "provider", refs: [`${SSO}:2386`] },
-  "/sso/delete-provider": { kind: "provider", refs: [`${SSO}:2489`] },
+  "/sso/request-domain-verification": { kind: "provider", refs: [`${SSO}:2537`] },
+  "/sso/verify-domain": { kind: "provider", refs: [`${SSO}:2575`] },
+  "/sso/update-provider": { kind: "provider", refs: [`${SSO}:2362`] },
+  "/sso/delete-provider": { kind: "provider", refs: [`${SSO}:2465`] },
   // `ctx.body.organizationId || session?.session.activeOrganizationId`.
   "/organization/create-team": {
     kind: "request",
@@ -142,7 +142,7 @@ export const GATE_ORG_SOURCES: Record<string, GateOrgSource> = {
     kind: "request",
     fields: [body("organizationId")],
     activeOrganization: true,
-    refs: ["node_modules/@better-auth/api-key/dist/index.mjs:741"],
+    refs: ["node_modules/@better-auth/api-key/dist/index.mjs:790"],
   },
   // This package's own endpoints: exactly the field each handler reads.
   "/enterprise/audit/list": {

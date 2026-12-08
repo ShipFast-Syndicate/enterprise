@@ -24,7 +24,10 @@ import { baseAuthOptions, runMigrations } from "../helpers/auth";
 describe("SQLite 0004_org_entitlement", () => {
   it("is not part of the default migration set or the default verify contract", () => {
     expect(MIGRATION_FILES).not.toContain("0004_org_entitlement.sql");
-    expect(OPTIONAL_MIGRATION_FILES).toEqual(["0004_org_entitlement.sql"]);
+    expect(OPTIONAL_MIGRATION_FILES).toEqual([
+      "0004_org_entitlement.sql",
+      "0005_product_features.sql",
+    ]);
     expect(Object.keys(EXPECTED_TABLES)).not.toContain("org_entitlement");
   });
 
@@ -98,7 +101,10 @@ describe("Postgres 0002_org_entitlement", () => {
 
   it("is not part of the default set; opt-in creates, verifies and is idempotent", async () => {
     expect(PG_MIGRATION_FILES).not.toContain("0002_org_entitlement.sql");
-    expect(OPTIONAL_PG_MIGRATION_FILES).toEqual(["0002_org_entitlement.sql"]);
+    expect(OPTIONAL_PG_MIGRATION_FILES).toEqual([
+      "0002_org_entitlement.sql",
+      "0003_product_features.sql",
+    ]);
     const pg = await pgWithBetterAuthTables();
 
     await applyMigrationPg(pg);

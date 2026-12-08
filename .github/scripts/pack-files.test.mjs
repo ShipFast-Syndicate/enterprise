@@ -9,4 +9,9 @@ test("pack allow-list accepts the package surface and rejects drift", () => {
   for (const extra of ["dist/server/index.js.map", "src/server/index.ts", ".env", "test/x.ts"])
     assert.throws(() => checkPackFiles([...files, extra]), /not allow-listed/);
   assert.throws(() => checkPackFiles(files.filter((f) => f !== "dist/cli/index.js")), /missing/);
+  assert.ok(files.includes("dist/features/index.js"));
+  assert.throws(
+    () => checkPackFiles(files.filter((f) => f !== "dist/features/index.d.ts")),
+    /missing/,
+  );
 });

@@ -10,27 +10,11 @@ updates:
     cooldown:
       default-days: 7
     schedule:
-      interval: weekly
-      day: monday
+      interval: daily
       time: "06:00"
       timezone: Europe/Paris
     open-pull-requests-limit: 5
     groups:
-      dev-tooling:
-        dependency-type: development
-        patterns:
-          - "*"
-        exclude-patterns:
-          - better-auth
-          - "@better-auth/*"
-          - better-call
-          - "@better-fetch/*"
-          - semantic-release
-          - "@semantic-release/*"
-          - "conventional-changelog-*"
-          - tsup
-          - esbuild
-          - typescript
       # Everything the release job executes; held for maintainer review.
       release-tooling:
         patterns:
@@ -46,6 +30,10 @@ updates:
           - "@better-auth/*"
           - better-call
           - "@better-fetch/*"
+      # Daily, one PR per ecosystem for that day's patch and minor updates. Majors and security
+      # updates stay one PR each (Bastien, 2026-11-17).
+      patch-minor:
+        update-types: ["minor", "patch"]
     labels:
       - dependencies
     ignore:
@@ -80,8 +68,7 @@ updates:
     cooldown:
       default-days: 7
     schedule:
-      interval: weekly
-      day: monday
+      interval: daily
       time: "06:30"
       timezone: Europe/Paris
     labels:
@@ -90,3 +77,8 @@ updates:
     ignore:
       - dependency-name: ShipFast-Syndicate/.github*
       - dependency-name: Alphabros/.github*
+    groups:
+      # Daily, one PR per ecosystem for that day's patch and minor updates. Majors and security
+      # updates stay one PR each (Bastien, 2026-11-17).
+      patch-minor:
+        update-types: ["minor", "patch"]

@@ -8,7 +8,11 @@
 // victim provider is untouched.
 import { describe, expect, it } from "vitest";
 import { createOrg, makeAuth, signUpOwner } from "../helpers/auth";
-import { redactDatabaseError } from "../../src/server/db-errors";
+import { isPg } from "../helpers/dialect";
+import type { AuthContext } from "better-auth";
+import { redactDatabaseError, withDatabaseErrorRedaction } from "../../src/server/db-errors";
+
+type Adapter = AuthContext["adapter"];
 
 const oidcConfig = {
   clientId: "c",
@@ -50,7 +54,13 @@ describe("a providerId owned by another organization", () => {
     expect(rows.rows.map((r) => String(r.organizationId))).toEqual([acmeOrg]);
   });
 
-  it("is 422 when the unique index, not the lookup, rejects the insert", async () => {
+  // `@better-auth/sso` 1.7.29 files the provider inside a transaction. The
+  // synchronous libsql driver cannot overlap two write transactions on one
+  // file: on SQLite the loser fails at BEGIN with SQLITE_BUSY, before the unique
+  // index is reached, so the race is staged on Postgres only (`server-pg`; two
+  // pool connections really overlap on the CI job's server). The index-violation
+  // to 422 mapping itself is also pinned by the `redactDatabaseError` cases below.
+  it.skipIf(!isPg)("is 422 when the unique index, not the lookup, rejects the insert", async () => {
     const t = await makeAuth();
     const acme = await signUpOwner(t, "owner@acme.test");
     const { orgId: acmeOrg } = await createOrg(t, acme.cookie, "acme");
@@ -76,6 +86,41 @@ describe("a providerId owned by another organization", () => {
     expect(statuses, "one wins, the loser is a client error, never a 500").toEqual([200, 422]);
     const loser = results.find((r) => r.status === 422)!;
     expect(await loser.json()).toEqual(CONFLICT);
+  });
+});
+
+describe("withDatabaseErrorRedaction and a providerId conflict inside a transaction", () => {
+  // `@better-auth/sso` 1.7.29 inserts the provider through the transaction's
+  // adapter, not the outer one: the wrapper must cover that inner adapter too,
+  // or the unique-index loser is a 500 again.
+  it("a unique violation on the ssoProvider insert in the transaction adapter is upstream's 422", async () => {
+    const unique = Object.assign(
+      new Error(`Failed query: insert into "ssoProvider" params: secret`),
+      {
+        query: "insert into ssoProvider",
+        params: ["secret"],
+        cause: Object.assign(new Error("UNIQUE constraint failed: ssoProvider.providerId"), {
+          code: "SQLITE_CONSTRAINT_UNIQUE",
+        }),
+      },
+    );
+    const inner = {
+      create: async () => {
+        throw unique;
+      },
+    } as unknown as Adapter;
+    const adapter = {
+      transaction: (callback: (tx: Adapter) => Promise<unknown>) => callback(inner),
+    } as unknown as Adapter;
+    const wrapped = withDatabaseErrorRedaction(adapter);
+    const result = await wrapped
+      .transaction((tx) => tx.create({ model: "ssoProvider", data: {} }))
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(result).toMatchObject({ statusCode: 422, body: CONFLICT });
+    expect(JSON.stringify(result)).not.toContain("secret");
   });
 });
 

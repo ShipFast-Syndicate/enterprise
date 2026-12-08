@@ -70,9 +70,15 @@ describe("ab-enterprise CLI (built binary)", () => {
       "client/index.d.ts",
       "portal/index.js",
       "portal/index.d.ts",
+      "features/index.js",
+      "features/index.d.ts",
     ]) {
       expect(existsSync(join(repoRoot, "dist", entry)), entry).toBe(true);
     }
+    // The features entry is pure: its bundle imports no package.
+    expect(readFileSync(join(repoRoot, "dist/features/index.js"), "utf8")).not.toMatch(
+      /\b(?:from|import)\s*\(?\s*["'](?![./])/,
+    );
     expect(readFileSync(cliPath, "utf8").startsWith("#!/usr/bin/env node")).toBe(true);
   });
 
@@ -591,7 +597,7 @@ describe("ab-enterprise CLI (built binary)", () => {
     it("--from must name one of the package's migrations", () => {
       const dir = join(workDir, "product-bad-from");
       cpSync(fixture, dir, { recursive: true });
-      for (const bad of ["3", "0005", "0000", "latest"]) {
+      for (const bad of ["3", "0006", "0000", "latest"]) {
         const result = runCli(["migrate", "--out", dir, "--from", bad]);
         expect(result.status, bad).toBe(1);
         expect(result.stderr, bad).toMatch(
@@ -836,6 +842,146 @@ describe("ab-enterprise CLI (built binary)", () => {
       await applyMigration(client, { entitlements: true });
       client.close();
       const ok = runCli(["verify", "--url", `file:${dbPath}`, "--entitlements"]);
+      expect(ok.status, ok.stdout).toBe(0);
+    });
+  });
+  describe("optional product feature migration (0005)", () => {
+    const fixture = join(repoRoot, "test", "cli", "fixtures", "product-shaped-drizzle");
+
+    function written(dir: string): string[] {
+      return readdirSync(dir)
+        .filter((entry) => entry.endsWith(".sql"))
+        .sort();
+    }
+    function mentionsFeatureTables(dir: string): boolean {
+      return written(dir).some((entry) =>
+        readFileSync(join(dir, entry), "utf8").includes("feature_workspace_setting"),
+      );
+    }
+
+    it("a plain migrate still writes 0001-0003 only", () => {
+      const dir = join(workDir, "pf-plain");
+      const run = runCli(["migrate", "--out", dir]);
+      expect(run.status, run.stderr).toBe(0);
+      expect(written(dir)).toHaveLength(3);
+      expect(mentionsFeatureTables(dir)).toBe(false);
+    });
+
+    it("--entitlements writes 0004 and not 0005 (Review Focus 5)", () => {
+      const dir = join(workDir, "pf-ent");
+      expect(runCli(["migrate", "--out", dir, "--entitlements"]).status).toBe(0);
+      expect(written(dir)).toEqual([
+        "0000_enterprise.sql",
+        "0001_enterprise_0002_scim_1_7.sql",
+        "0002_enterprise_0003_require2fa.sql",
+        "0003_enterprise_0004_org_entitlement.sql",
+      ]);
+      expect(mentionsFeatureTables(dir)).toBe(false);
+
+      const from = join(workDir, "pf-ent-from-0004");
+      expect(runCli(["migrate", "--out", from, "--from", "0004"]).status).toBe(0);
+      expect(written(from)).toEqual(["0000_enterprise_0004_org_entitlement.sql"]);
+    });
+
+    it("--product-features writes 0005 and a rerun skips it", () => {
+      const dir = join(workDir, "pf-flag");
+      const run = runCli(["migrate", "--out", dir, "--product-features"]);
+      expect(run.status, run.stderr).toBe(0);
+      expect(written(dir)).toEqual([
+        "0000_enterprise.sql",
+        "0001_enterprise_0002_scim_1_7.sql",
+        "0002_enterprise_0003_require2fa.sql",
+        "0003_enterprise_0005_product_features.sql",
+      ]);
+      const sql = readFileSync(join(dir, "0003_enterprise_0005_product_features.sql"), "utf8");
+      expect(sql).toContain("CREATE TABLE IF NOT EXISTS feature_profile_setting");
+      expect(sql).toContain("feature_profile_setting_profile_check");
+      expect(sql.split("--> statement-breakpoint").length - 1).toBeGreaterThanOrEqual(2);
+
+      const again = runCli(["migrate", "--out", dir, "--product-features"]);
+      expect(again.status).toBe(0);
+      expect(again.stdout).toMatch(/already holds every migration — nothing written/);
+      expect(runCli(["migrate", "--out", dir]).status).toBe(0);
+      expect(written(dir)).toHaveLength(4);
+    });
+
+    it("--product-features --entitlements writes both, 0004 then 0005", () => {
+      const dir = join(workDir, "pf-both");
+      expect(runCli(["migrate", "--out", dir, "--product-features", "--entitlements"]).status).toBe(
+        0,
+      );
+      expect(written(dir).slice(3)).toEqual([
+        "0003_enterprise_0004_org_entitlement.sql",
+        "0004_enterprise_0005_product_features.sql",
+      ]);
+    });
+
+    it("--from 0005 writes exactly that file", () => {
+      const dir = join(workDir, "pf-from-0005");
+      expect(runCli(["migrate", "--out", dir, "--from", "0005"]).status).toBe(0);
+      expect(written(dir)).toEqual(["0000_enterprise_0005_product_features.sql"]);
+    });
+
+    it("Publishr-shaped upgrade: --from 0005 into a product's own drizzle folder", async () => {
+      const dir = join(workDir, "pf-product");
+      cpSync(fixture, dir, { recursive: true });
+      const client = createClient({ url: `file:${join(workDir, "pf-product.db")}` });
+      await migrate(drizzle(client), { migrationsFolder: dir });
+      const applied = async () =>
+        Number((await client.execute("SELECT count(*) AS n FROM __drizzle_migrations")).rows[0]!.n);
+      const before = await applied();
+
+      const run = runCli(["migrate", "--out", dir, "--from", "0005"]);
+      expect(run.status, run.stderr).toBe(0);
+      expect(existsSync(join(dir, "0003_enterprise_0005_product_features.sql"))).toBe(true);
+      const journalPath = join(dir, "meta", "_journal.json");
+      const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
+        entries: Array<{ idx: number; tag: string; when: number }>;
+      };
+      const last = journal.entries[journal.entries.length - 1]!;
+      expect(last).toMatchObject({ idx: 3, tag: "0003_enterprise_0005_product_features" });
+      expect(last.when).toBeGreaterThan(
+        Math.max(...journal.entries.slice(0, -1).map((e) => e.when)),
+      );
+
+      await migrate(drizzle(client), { migrationsFolder: dir });
+      expect(await applied()).toBe(before + 1);
+      const tables = await client.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'feature_%' ORDER BY name",
+      );
+      expect(tables.rows.map((r) => String(r.name))).toEqual([
+        "feature_profile_setting",
+        "feature_user_override",
+        "feature_workspace_setting",
+      ]);
+
+      const journalBefore = readFileSync(journalPath, "utf8");
+      const again = runCli(["migrate", "--out", dir, "--from", "0005"]);
+      expect(again.status).toBe(0);
+      expect(again.stdout).toMatch(/already present|nothing written/);
+      expect(readFileSync(journalPath, "utf8")).toBe(journalBefore);
+
+      // Without --from the product's own enterprise migration is still unprovable.
+      expect(runCli(["migrate", "--out", dir]).status).toBe(1);
+      client.close();
+    });
+
+    it("verify checks the feature tables only with --product-features", async () => {
+      const dbPath = join(workDir, "pf-verify.db");
+      const client = createClient({ url: `file:${dbPath}` });
+      await runMigrations({ options: baseOptions() }, client);
+      await applyMigration(client);
+
+      const plain = runCli(["verify", "--url", `file:${dbPath}`]);
+      expect(plain.status).toBe(0);
+      expect(plain.stdout).toBe("");
+      const missing = runCli(["verify", "--url", `file:${dbPath}`, "--product-features"]);
+      expect(missing.status).toBe(1);
+      expect(missing.stdout).toMatch(/missing table: feature_workspace_setting/);
+
+      await applyMigration(client, { productFeatures: true });
+      client.close();
+      const ok = runCli(["verify", "--url", `file:${dbPath}`, "--product-features"]);
       expect(ok.status, ok.stdout).toBe(0);
     });
   });

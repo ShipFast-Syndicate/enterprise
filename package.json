@@ -64,6 +64,10 @@
       "types": "./dist/portal/index.d.ts",
       "import": "./dist/portal/index.js"
     },
+    "./features": {
+      "types": "./dist/features/index.d.ts",
+      "import": "./dist/features/index.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -106,15 +110,15 @@
     }
   },
   "devDependencies": {
-    "@better-auth/api-key": "1.7.19",
-    "@better-auth/core": "1.7.19",
-    "@better-auth/passkey": "1.7.19",
-    "@better-auth/scim": "1.7.19",
-    "@better-auth/sso": "1.7.19",
+    "@better-auth/api-key": "1.7.29",
+    "@better-auth/core": "1.7.29",
+    "@better-auth/passkey": "1.7.29",
+    "@better-auth/scim": "1.7.29",
+    "@better-auth/sso": "1.7.29",
     "@better-auth/utils": "0.5.1",
     "@better-fetch/fetch": "1.3.3",
-    "@cloudflare/vitest-plugin": "1.4.12",
-    "@electric-sql/pglite": "^0.5.16",
+    "@cloudflare/vitest-plugin": "1.10.1",
+    "@electric-sql/pglite": "^0.6.0",
     "@libsql/client": "^0.18.0",
     "@peculiar/x509": "^3.1.0",
     "@semantic-release/changelog": "^7.0.0",
@@ -123,8 +127,8 @@
     "@types/pg": "^8.23.1",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-v8": "^5.0.5",
-    "better-auth": "1.7.19",
-    "better-call": "1.4.5",
+    "better-auth": "1.7.29",
+    "better-call": "1.4.6",
     "conventional-changelog-conventionalcommits": "^9.3.1",
     "drizzle-orm": "^0.45.4",
     "eslint": "^10.13.0",
@@ -135,7 +139,7 @@
     "prettier": "^3.9.10",
     "reflect-metadata": "^0.2.2",
     "samlify": "2.15.1",
-    "semantic-release": "^25.0.9",
+    "semantic-release": "^26.0.1",
     "tsup": "^9.0.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.72.0",
@@ -161,11 +165,13 @@
       "@peculiar/asn1-x509": "^2.11.0",
       "@peculiar/asn1-x509-attr": "^2.11.0",
       "@peculiar/asn1-x509-post-quantum": "^2.11.0",
+      "cross-spawn@>=7.0.0 <7.1.0": "7.1.2",
       "esbuild@^0.27.0": "^0.28.1",
       "handlebars": "^4.7.10",
       "minimatch@<11.0.1": "^11.0.1",
       "source-map-js@>=1.0.0 <1.2.2": "^1.2.2",
-      "undici@>=7.18.0 <7.30.1": "7.30.1"
+      "undici@>=7.18.0 <7.30.1": "7.30.1",
+      "ws@>=8.0.0 <8.23.0": "^8.23.0"
     },
     "patchedDependencies": {
       "samlify@2.15.1": "patches/samlify@2.15.1.patch"
