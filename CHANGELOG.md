@@ -1,3 +1,15 @@
+## [1.4.0](https://github.com/ShipFast-Syndicate/enterprise/compare/v1.3.0...v1.4.0) (2026-12-08)
+
+### Features
+
+* **features:** product feature access resolver and tables ([#140](https://github.com/ShipFast-Syndicate/enterprise/issues/140)) ([1cac45a](https://github.com/ShipFast-Syndicate/enterprise/commit/1cac45a2e2a82049a94292fed390e18e2bf96853))
+* **sso:** accept SAML under sso.oidcClaims with sso.samlPolicy pins (prove signed SP-initiated sign-in and replay refusal) ([#113](https://github.com/ShipFast-Syndicate/enterprise/issues/113)) ([2289f87](https://github.com/ShipFast-Syndicate/enterprise/commit/2289f8727a4966878abab727c7d43c18779b17a4))
+
+### Bug Fixes
+
+* **deps:** ignore cross-spawn GHSA-ghv9 until 7.1.2 matures ([#121](https://github.com/ShipFast-Syndicate/enterprise/issues/121)) ([e676d13](https://github.com/ShipFast-Syndicate/enterprise/commit/e676d13239dbe3c8c679cbfd0782f0707f999821))
+* **deps:** override ws to 8.23.0 for GHSA-37g9 ([#125](https://github.com/ShipFast-Syndicate/enterprise/issues/125)) ([93c282e](https://github.com/ShipFast-Syndicate/enterprise/commit/93c282eb3dcc00a6b0e296b78e218701198b4c4e))
+
 ## [1.3.0](https://github.com/ShipFast-Syndicate/enterprise/compare/v1.2.0...v1.3.0) (2026-11-12)
 
 ### Features
