@@ -10,7 +10,9 @@ describe("features purity", () => {
     expect(files.length).toBeGreaterThanOrEqual(3);
     for (const file of files) {
       const text = readFileSync(join(dir, file), "utf8");
-      for (const match of text.matchAll(/(?:from\s+|import\(\s*|require\(\s*)["']([^"']+)["']/g))
+      for (const match of text.matchAll(
+        /(?:from\s+|import\s+|import\(\s*|require\(\s*)["']([^"']+)["']/g,
+      ))
         expect(match[1], `${file} imports ${match[1]}`).toMatch(/^\.\//);
     }
   });
