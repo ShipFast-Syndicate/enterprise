@@ -39,17 +39,27 @@ export const MIGRATION_FILES = [
 
 /**
  * Migrations a deployment applies only when it opts into the feature they
- * serve — `0004_org_entitlement.sql` for `entitlements: { store: "table" }`.
- * Not in `MIGRATION_FILES`: `applyMigration` runs them with
- * `{ entitlements: true }`, `ab-enterprise migrate` writes them with
- * `--entitlements` (or `--from <their number>`), and a deployment that never
- * opts in is never asked to apply or verify them.
+ * serve, each with its own option: `0004_org_entitlement.sql` for
+ * `entitlements: { store: "table" }` and `0005_product_features.sql` for the
+ * product feature tables. Not in `MIGRATION_FILES`: `applyMigration` runs one
+ * with its option (`{ entitlements: true }`, `{ productFeatures: true }`),
+ * `ab-enterprise migrate` writes it with its flag (or `--from <its number>`),
+ * and a deployment that never opts in is never asked to apply or verify it.
  */
-export const OPTIONAL_MIGRATION_FILES = ["0004_org_entitlement.sql"] as const;
+export const OPTIONAL_MIGRATIONS = [
+  { file: "0004_org_entitlement.sql", option: "entitlements" },
+  { file: "0005_product_features.sql", option: "productFeatures" },
+] as const;
+
+export const OPTIONAL_MIGRATION_FILES: readonly string[] = OPTIONAL_MIGRATIONS.map(
+  (migration) => migration.file,
+);
 
 export interface ApplyMigrationOptions {
   /** Also create `org_entitlement` (`0004`) — for `entitlements: { store: "table" }`. */
   entitlements?: boolean;
+  /** Also create the three product feature tables (`0005`). */
+  productFeatures?: boolean;
 }
 
 export function migrationFilePath(file: string = MIGRATION_FILES[0]): string {
@@ -148,9 +158,10 @@ export async function applyMigration(
   client: Client,
   options: ApplyMigrationOptions = {},
 ): Promise<void> {
-  const files = options.entitlements
-    ? [...MIGRATION_FILES, ...OPTIONAL_MIGRATION_FILES]
-    : MIGRATION_FILES;
+  const files: readonly string[] = [
+    ...MIGRATION_FILES,
+    ...OPTIONAL_MIGRATIONS.filter((migration) => options[migration.option]).map((m) => m.file),
+  ];
   const sql = files.map((file) => readFileSync(migrationFilePath(file), "utf8")).join("\n");
 
   for (const statement of splitStatements(sql)) {

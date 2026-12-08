@@ -1,7 +1,16 @@
 // Enterprise-owned SQLite models. Native SCIM models come from Better Auth (1.7.29 in the test suite).
 // SQL migrations preserve legacy tables and add the projection ownership marker.
 
-import { sqliteTable, text, integer, index, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
+import {
+  sqliteTable,
+  text,
+  integer,
+  index,
+  uniqueIndex,
+  primaryKey,
+  check,
+} from "drizzle-orm/sqlite-core";
 
 export const orgPolicy = sqliteTable("org_policy", {
   id: text("id").primaryKey(),
@@ -60,8 +69,62 @@ export const orgEntitlement = sqliteTable("org_entitlement", {
   updatedBy: text("updated_by"),
 });
 
+// Optional product feature access (migration `0005_product_features.sql`; see
+// `@alphabros/enterprise/features`). Not part of `enterpriseSchema`: spread
+// `productFeatureSchema` in when opted in. No foreign keys: products name their
+// workspace table differently, so each product adds its own.
+//
+// Rows exist only when someone changed something. Written by studio staff
+// (workspace level) and by workspace admins (profile and user levels).
+export const featureWorkspaceSetting = sqliteTable(
+  "feature_workspace_setting",
+  {
+    workspaceId: text("workspace_id").notNull(),
+    featureKey: text("feature_key").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull(),
+    updatedByUserId: text("updated_by_user_id"),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.featureKey] })],
+);
+
+// The CHECK list repeats `PROFILE_TYPES` (`src/features/profile.ts`); a test keeps them equal.
+export const featureProfileSetting = sqliteTable(
+  "feature_profile_setting",
+  {
+    workspaceId: text("workspace_id").notNull(),
+    profile: text("profile").notNull(),
+    featureKey: text("feature_key").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull(),
+    updatedByUserId: text("updated_by_user_id"),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.profile, t.featureKey] }),
+    check("feature_profile_setting_profile_check", sql`profile in ('member', 'studio', 'guest')`),
+  ],
+);
+
+export const featureUserOverride = sqliteTable(
+  "feature_user_override",
+  {
+    workspaceId: text("workspace_id").notNull(),
+    userId: text("user_id").notNull(),
+    featureKey: text("feature_key").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull(),
+    updatedByUserId: text("updated_by_user_id"),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.userId, t.featureKey] })],
+);
+
 export const enterpriseSchema = { orgPolicy, auditEvent, enterpriseScimMember };
 export const orgEntitlementSchema = { orgEntitlement };
+export const productFeatureSchema = {
+  featureWorkspaceSetting,
+  featureProfileSetting,
+  featureUserOverride,
+};
 
 export { EXPECTED_TABLES, EXPECTED_ENTITLEMENT_TABLES } from "./expected";
 export { verifyDatabase, type MissingItem, type VerifyOptions, type VerifyResult } from "./verify";
