@@ -70,9 +70,15 @@ describe("ab-enterprise CLI (built binary)", () => {
       "client/index.d.ts",
       "portal/index.js",
       "portal/index.d.ts",
+      "features/index.js",
+      "features/index.d.ts",
     ]) {
       expect(existsSync(join(repoRoot, "dist", entry)), entry).toBe(true);
     }
+    // The features entry is pure: its bundle imports no package.
+    expect(readFileSync(join(repoRoot, "dist/features/index.js"), "utf8")).not.toMatch(
+      /\b(?:from|import)\s*\(?\s*["'](?![./])/,
+    );
     expect(readFileSync(cliPath, "utf8").startsWith("#!/usr/bin/env node")).toBe(true);
   });
 

@@ -64,6 +64,10 @@
       "types": "./dist/portal/index.d.ts",
       "import": "./dist/portal/index.js"
     },
+    "./features": {
+      "types": "./dist/features/index.d.ts",
+      "import": "./dist/features/index.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
