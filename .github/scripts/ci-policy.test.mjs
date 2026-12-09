@@ -258,6 +258,9 @@ const publicActions = new Set([
   // Verified upstream v7.1.0 tag (commit 949feb2413d6458794dcd2491c4babbbce0c15c1, signed).
   // The v7.0.0 pin above stays only until the Dependabot bump lands.
   "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+  // Verified upstream v7.2.0 tag (commit 8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce).
+  // The v7.1.0 pin above stays only until the Dependabot bump lands.
+  "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
   // Verified upstream signed v6.1.0 tag d9184bf108216479bc5a137cc391f4d7b14c870b.
   "pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413",
   // Verified upstream signed v6.1.1 tag 9bbca1e9dc2902adb87e8780fe5c98796985a62d
