@@ -34,6 +34,17 @@ updates:
       # updates stay one PR each (Bastien, 2026-11-17).
       patch-minor:
         update-types: ["minor", "patch"]
+        exclude-patterns:
+          - semantic-release
+          - "@semantic-release/*"
+          - "conventional-changelog-*"
+          - tsup
+          - esbuild
+          - typescript
+          - better-auth
+          - "@better-auth/*"
+          - better-call
+          - "@better-fetch/*"
     labels:
       - dependencies
     ignore:

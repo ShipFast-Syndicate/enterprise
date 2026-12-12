@@ -346,8 +346,24 @@ class MaintainerHolds(unittest.TestCase):
                 patterns.append(line[12:].strip('"'))
             self.assertTrue(patterns, group)
             self.assertLessEqual(set(patterns), held, group)
-        # No catch-all group remains, so nothing needs an exclusion list; a future one must bring the check back.
-        self.assertNotIn('exclude-patterns:', config)
+        # patch-minor is a catch-all: Dependabot does not use group order, so a held package that
+        # matches it can land there and hold the whole PR. It must exclude every held-group pattern.
+        # Read the npm '/' entry only (the github-actions entry has its own patch-minor), and compare
+        # list items, never substrings ('typescript' is not 'typescript-eslint').
+        npm = config.split('\n  - package-ecosystem: npm\n', 1)[1].split('\n  - package-ecosystem:', 1)[0]
+        block = npm.split('\n      patch-minor:\n', 1)[1].split('\n    labels:', 1)[0]
+        self.assertIn('\n        exclude-patterns:\n', '\n' + block)
+        excluded = []
+        for line in block.split('exclude-patterns:\n', 1)[1].splitlines():
+            if not line.startswith('          - '):
+                break
+            excluded.append(line[12:].strip('"'))
+        for group in namespace['MAINTAINER_GROUPS']:
+            gblock = npm.split(f'\n      {group}:\n', 1)[1].split('patterns:\n', 1)[1]
+            for line in gblock.splitlines():
+                if not line.startswith('          - '):
+                    break
+                self.assertIn(line[12:].strip('"'), excluded, f'{group} pattern missing from patch-minor exclude-patterns')
 
 class AggregatedCI(unittest.TestCase):
     reader = Gate.reader
