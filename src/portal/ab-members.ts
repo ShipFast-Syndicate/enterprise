@@ -207,7 +207,10 @@ export class AbMembers extends AbElement {
                 <td>${m.email ?? m.userId}</td>
                 <td>${m.name ?? ""}</td>
                 <td>
-                  <select @change=${(e: Event) => void this.handleRoleChange(m, e)}>
+                  <select
+                    aria-label=${this.t("members.col.role")}
+                    @change=${(e: Event) => void this.handleRoleChange(m, e)}
+                  >
                     ${ROLES.map(
                       (r) =>
                         html`<option value=${r} ?selected=${r === m.role}>
@@ -250,7 +253,7 @@ export class AbMembers extends AbElement {
 
       <form @submit=${(e: SubmitEvent) => void this.handleInvite(e)}>
         <input type="email" name="email" placeholder="email@example.com" required />
-        <select name="role">
+        <select name="role" aria-label=${this.t("members.col.role")}>
           ${ROLES.map((r) => html`<option value=${r}>${this.roleLabel(r)}</option>`)}
         </select>
         <button type="submit">${this.t("members.invite")}</button>
