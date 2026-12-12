@@ -1,0 +1,36 @@
+# Vendored from Alphabros/infra scripts/runner_loss_rerun.py at 1f40f7834faf39a9dd698e3ee5f56de5c6ca993c by scripts/runner_loss_rerun_vendor.py.
+# Do not edit here: re-run the vendor script from infra (docs/runbooks/gh-runner-capacity.md, "Spot interruptions").
+name: Runner-loss re-run
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: runner-loss-rerun-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+  cancel-in-progress: false
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: [ubuntu-latest]
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts/runner_loss_rerun.py
+          sparse-checkout-cone-mode: false
+          path: runner-loss-rerun
+      - run: python3 -I .github/scripts/runner_loss_rerun.py
+        working-directory: runner-loss-rerun
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          APPLY: "true"
