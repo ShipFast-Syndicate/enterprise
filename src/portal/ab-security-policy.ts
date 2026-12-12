@@ -302,6 +302,7 @@ export class AbSecurityPolicy extends AbElement {
                     <td>${name}</td>
                     <td>
                       <select
+                        aria-label=${this.t("policy.col.role")}
                         @change=${(e: Event) =>
                           this.changeGroupRole(name, (e.target as HTMLSelectElement).value as Role)}
                       >
@@ -330,6 +331,7 @@ export class AbSecurityPolicy extends AbElement {
               @input=${(e: Event) => (this.newRowName = (e.target as HTMLInputElement).value)}
             />
             <select
+              aria-label=${this.t("policy.col.role")}
               .value=${this.newRowRole}
               @change=${(e: Event) => (this.newRowRole = (e.target as HTMLSelectElement).value as Role)}
             >

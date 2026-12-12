@@ -208,7 +208,7 @@ export class AbAuditLog extends AbElement {
     return html`
       ${this.submitError ? this.renderError(this.submitError) : ""}
       <form @submit=${(e: SubmitEvent) => this.handleFilterSubmit(e)}>
-        <select name="action">
+        <select name="action" aria-label=${this.t("audit.col.action")}>
           <option value="">${this.t("audit.allActions")}</option>
           ${this.knownActions.map(
             (a) => html`<option value=${a} ?selected=${a === this.filters.action}>${a}</option>`,

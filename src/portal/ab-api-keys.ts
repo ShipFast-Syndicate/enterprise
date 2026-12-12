@@ -200,7 +200,7 @@ export class AbApiKeys extends AbElement {
       ${this.keys.length === 0 ? html`<p class="ab-muted">${this.t("apiKeys.noKeys")}</p>` : ""}
       <form @submit=${(e: SubmitEvent) => void this.handleCreate(e)}>
         <input name="name" placeholder=${this.t("apiKeys.name")} />
-        <select name="expiresIn">
+        <select name="expiresIn" aria-label=${this.t("apiKeys.col.expires")}>
           ${EXPIRES_IN_OPTIONS.map(
             (opt) => html`<option value=${opt.value}>${this.t(opt.label)}</option>`,
           )}
