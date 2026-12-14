@@ -1,4 +1,4 @@
-# Vendored from Alphabros/infra scripts/runner_loss_rerun.py at 1f40f7834faf39a9dd698e3ee5f56de5c6ca993c by scripts/runner_loss_rerun_vendor.py.
+# Vendored from Alphabros/infra scripts/runner_loss_rerun.py at ffb65075d04073e130d5131dc051667a73253452 by scripts/runner_loss_rerun_vendor.py.
 # Do not edit here: re-run the vendor script from infra (docs/runbooks/gh-runner-capacity.md, "Spot interruptions").
 name: Runner-loss re-run
 on:
