@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-# Vendored from Alphabros/infra scripts/runner_loss_rerun.py at 1f40f7834faf39a9dd698e3ee5f56de5c6ca993c by scripts/runner_loss_rerun_vendor.py.
-# Local deviation: api() sends the request through an opener instead of urllib.request.urlopen, because this repo's
-# semgrep gate (ci-policy.mjs checkSarif) fails on any SARIF result, suppressed or not. Port it back to infra, then re-vendor.
+# Vendored from Alphabros/infra scripts/runner_loss_rerun.py at ffb65075d04073e130d5131dc051667a73253452 by scripts/runner_loss_rerun_vendor.py.
+# Do not edit here: re-run the vendor script from infra.
 """Re-run the failed jobs of a workflow run when every failure is a lost runner.
 
 An AWS spot reclaim (EC2 Server.SpotInstanceTermination) kills the ci-aws runner mid-job; GitHub marks the job
@@ -15,20 +14,31 @@ Bounds (task infra-ci-aws-spot-interrupted-jobs-auto-rerun-20261117):
     something else (a test, lint, a timeout, a cancelled job), nothing is re-run: `rerun-failed-jobs` would re-run that job too.
     The one exception is a summary job (`ci / summary`): it fails because an upstream job did, so a failed
     summary next to lost runners is re-run with them; a summary that fails with no lost runner is not.
+    Likewise a job that failed (not timed out or cancelled) and `needs`, directly or through other jobs, a job
+    that lost its runner is that loss's consequence (a verdict guard under `if: always()` reading
+    `needs.<job>.result` or its outputs): it is re-run with them. The `needs` graph is read from the run's workflow
+    file at its head commit; when that file cannot be read, only the summary rule applies.
   * at most one automatic re-run per run attempt: the re-run is refused when the run has already moved past the
     attempt that fired the event (a person or another hook re-ran it), and stops once run_attempt reaches
     --max-attempts (default 3: the original attempt plus two automatic re-runs).
+  * a deploy workflow (named in DEPLOY_WORKFLOWS) is re-run only while the run's sha is still the tip of its
+    branch: `rerun-failed-jobs` replays the old sha, so re-running a deploy a newer push superseded would roll the
+    environment back. A superseded deploy is skipped (the newer push deploys); a current one is re-run, so a lost
+    runner never leaves the branch undeployed (task infra-runner-loss-rerun-does-not-cover-deploy-workflows-20261210).
 
-Environment: GH_TOKEN, REPO (owner/name), RUN_ID, RUN_ATTEMPT; APPLY=true to re-run (anything else = dry run).
+Environment: GH_TOKEN, REPO (owner/name), RUN_ID, RUN_ATTEMPT; APPLY=true to re-run (anything else = dry run);
+optional DEPLOY_WORKFLOWS, the `;`-separated names of the watched workflows that deploy.
 Prints one JSON line (the decision) and appends it to $GITHUB_STEP_SUMMARY when set. Stdlib only, so callers can
 vendor this single file. Exit 0 for every decision; exit 1 only when the GitHub API cannot be read or written.
 """
 import argparse
+import base64
 import json
 import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 API = 'https://api.github.com'
@@ -55,18 +65,109 @@ def is_runner_loss(annotations):
                for a in annotations)
 
 
-def decide(jobs, annotations, event_attempt, current_attempt, max_attempts):
+def _scalar(value):
+    # A plain or quoted YAML scalar on one line, without its trailing comment.
+    value = value.strip()
+    if value[:1] in ('"', "'"):
+        end = value.find(value[0], 1)
+        return value[1:end] if end > 0 else value[1:]
+    return re.sub(r'\s+#.*$', '', value).strip()
+
+
+def workflow_needs(text):
+    """Return {job key: {'name': display name or None, 'needs': [job keys]}} from a workflow file.
+
+    A narrow, stdlib-only reading of the top-level `jobs:` map: each job's `name:` and `needs:` (a scalar, a flow
+    list or a block list). Anything it cannot read is left out, which only narrows the re-run.
+    """
+    jobs, lines, i = {}, text.splitlines(), 0
+    while i < len(lines) and not re.match(r'jobs:\s*(#.*)?$', lines[i]):
+        i += 1
+    job_indent = child_indent = None
+    key = None
+    for raw in lines[i + 1:]:
+        if not raw.strip() or raw.lstrip().startswith('#'):
+            continue
+        indent = len(raw) - len(raw.lstrip(' '))
+        if indent == 0:
+            break
+        if job_indent is None:
+            job_indent = indent
+        if indent == job_indent:
+            m = re.match(r'\s*([\w-]+)\s*:\s*(#.*)?$', raw)
+            key = m.group(1) if m else None
+            if key:
+                jobs[key] = {'name': None, 'needs': [], 'block': False}
+            child_indent = None
+            continue
+        if key is None or indent < job_indent:
+            continue
+        if child_indent is None:
+            child_indent = indent
+        job = jobs[key]
+        if indent == child_indent and not raw.lstrip().startswith('- '):
+            job['block'] = False
+            m = re.match(r'\s*(name|needs)\s*:(.*)$', raw)
+            if not m:
+                continue
+            value = m.group(2).strip()
+            if m.group(1) == 'name':
+                name = _scalar(value)
+                job['name'] = name if name and name[0] not in '>|' else None
+            elif value.startswith('['):
+                job['needs'] = [_scalar(v) for v in value.strip('[]').split(',') if _scalar(v)]
+            elif value and not value.startswith('#'):
+                job['needs'] = [_scalar(value)]
+            else:
+                job['block'] = True
+        elif job['block'] and raw.lstrip().startswith('- ') and indent >= child_indent:
+            job['needs'].append(_scalar(raw.lstrip()[2:]))
+    return {k: {'name': v['name'], 'needs': v['needs']} for k, v in jobs.items()}
+
+
+def _job_keys(api_name, workflow):
+    # The workflow job keys an API job name comes from: its display name (`name:`, or the key), with any
+    # `${{ }}` expression as a wildcard, optionally followed by a matrix ` (a, b)` and a reusable workflow ` / job`.
+    keys = set()
+    for key, spec in workflow.items():
+        display = spec['name'] or key
+        pattern = '.+?'.join(re.escape(part) for part in re.split(r'\$\{\{.*?\}\}', display))
+        if re.fullmatch(pattern + r'(?: \(.*\))?(?: / .*)?', api_name or '', re.DOTALL):
+            keys.add(key)
+    return keys
+
+
+def _upstream(keys, workflow):
+    # Every job key the given keys need, directly or through other jobs.
+    seen, todo = set(), list(keys)
+    while todo:
+        for need in workflow.get(todo.pop(), {}).get('needs', []):
+            if need not in seen:
+                seen.add(need)
+                todo.append(need)
+    return seen
+
+
+def decide(jobs, annotations, event_attempt, current_attempt, max_attempts, workflow=None):
     """Return (action, reason, lost_job_names). action is 'rerun' or 'skip'.
 
-    jobs: the jobs of the event's run attempt (GitHub API objects); annotations: {job id: [annotation, ...]}.
+    jobs: the jobs of the event's run attempt (GitHub API objects); annotations: {job id: [annotation, ...]};
+    workflow: the run's workflow_needs() map, or None when the workflow file could not be read.
     """
     failed = [j for j in jobs if j.get('conclusion') in FAILED]
     if not failed:
         return 'skip', 'no failed job', []
     lost = [j for j in failed if is_runner_loss(annotations.get(j['id'], []))]
-    # A summary that failed (not timed out or cancelled) beside a lost runner reports that loss: re-run it with them.
+    lost_keys = set().union(*(_job_keys(j.get('name'), workflow) for j in lost)) if workflow else set()
+
+    def downstream_of_lost(j):
+        own = _job_keys(j.get('name'), workflow) if workflow else set()
+        return bool(own) and not own & lost_keys and bool(_upstream(own, workflow) & lost_keys)
+
+    # A summary, or a job that needs a lost one, that failed (not timed out or cancelled) beside a lost runner
+    # reports that loss: re-run it with them.
     derived = [j for j in failed if j not in lost and j.get('conclusion') == 'failure'
-               and SUMMARY_JOB.search(j.get('name') or '')]
+               and (SUMMARY_JOB.search(j.get('name') or '') or downstream_of_lost(j))]
     other = [j['name'] for j in failed if j not in lost and j not in derived]
     names = [j['name'] for j in lost]
     if other:
@@ -104,6 +205,42 @@ def attempt_jobs(repo, run_id, attempt, token):
         page += 1
 
 
+def run_workflow(repo, run, token):
+    """The run's workflow_needs() map from its workflow file at the run's head commit, or None."""
+    path, sha = run.get('path') or '', run.get('head_sha') or ''
+    if not (re.fullmatch(r'\.github/workflows/[\w.-]+\.ya?ml', path) and re.fullmatch(r'[0-9a-f]{40}', sha)):
+        return None
+    try:
+        content = api(f'/repos/{repo}/contents/{path}?ref={sha}', token).get('content') or ''
+        return workflow_needs(base64.b64decode(content).decode('utf-8')) or None
+    except (urllib.error.URLError, OSError, ValueError, UnicodeDecodeError):
+        # Unreadable: keep the stricter decision (only the summary rule) rather than fail the hook.
+        return None
+
+
+def deploy_workflows(value):
+    # DEPLOY_WORKFLOWS: `;`-separated workflow names (the caller's `workflows:` entries that deploy).
+    return {name.strip() for name in (value or '').split(';') if name.strip()}
+
+
+def branch_tip(repo, branch, token):
+    """The sha the branch points at now, or None when the branch name is not a plain ref (then never re-run)."""
+    if not re.fullmatch(r'[\w./-]+', branch or '') or '..' in branch:
+        return None
+    ref = api(f'/repos/{repo}/git/ref/heads/{urllib.parse.quote(branch, safe="/")}', token)
+    return (ref.get('object') or {}).get('sha')
+
+
+def deploy_guard(run, tip):
+    """Return None when re-running this deploy run is safe, else the reason to skip it."""
+    sha = run.get('head_sha') or ''
+    if not tip:
+        return f'deploy: branch {run.get("head_branch")!r} unreadable, not re-run'
+    if tip != sha:
+        return f'deploy superseded: {run.get("head_branch")} is at {tip[:12]}, not {sha[:12]}; the newer push deploys'
+    return None
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split('\n', 1)[0])
     p.add_argument('--max-attempts', type=int, default=int(os.environ.get('MAX_ATTEMPTS') or 3))
@@ -121,8 +258,21 @@ def main(argv=None):
             j['id']: api(f'/repos/{repo}/check-runs/{j["id"]}/annotations?per_page=50', token)
             for j in jobs if j.get('conclusion') in FAILED
         }
-        current = int(api(f'/repos/{repo}/actions/runs/{run_id}', token).get('run_attempt') or 0)
+        run = api(f'/repos/{repo}/actions/runs/{run_id}', token)
+        current = int(run.get('run_attempt') or 0)
         action, reason, lost = decide(jobs, annotations, attempt, current, args.max_attempts)
+        if action == 'skip' and lost and reason.startswith('failed for another reason'):
+            # Only then is the `needs` graph worth a read: a job that needs a lost one may be its consequence.
+            workflow = run_workflow(repo, run, token)
+            if workflow:
+                action, reason, lost = decide(jobs, annotations, attempt, current, args.max_attempts, workflow)
+        if action == 'rerun' and run.get('name') in deploy_workflows(os.environ.get('DEPLOY_WORKFLOWS')):
+            # Read last, just before the POST: the window in which a newer push can land stays seconds long.
+            skip = deploy_guard(run, branch_tip(repo, run.get('head_branch') or '', token))
+            if skip:
+                action, reason = 'skip', skip
+            else:
+                reason += '; deploy sha is still the branch tip'
         if action == 'rerun' and apply:
             api(f'/repos/{repo}/actions/runs/{run_id}/rerun-failed-jobs', token, method='POST')
     except (urllib.error.URLError, OSError, ValueError) as exc:
