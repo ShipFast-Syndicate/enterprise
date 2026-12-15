@@ -54,7 +54,7 @@ describe("a providerId owned by another organization", () => {
     expect(rows.rows.map((r) => String(r.organizationId))).toEqual([acmeOrg]);
   });
 
-  // `@better-auth/sso` 1.7.29 files the provider inside a transaction. The
+  // `@better-auth/sso` 1.7.30 files the provider inside a transaction. The
   // synchronous libsql driver cannot overlap two write transactions on one
   // file: on SQLite the loser fails at BEGIN with SQLITE_BUSY, before the unique
   // index is reached, so the race is staged on Postgres only (`server-pg`; two
@@ -90,7 +90,7 @@ describe("a providerId owned by another organization", () => {
 });
 
 describe("withDatabaseErrorRedaction and a providerId conflict inside a transaction", () => {
-  // `@better-auth/sso` 1.7.29 inserts the provider through the transaction's
+  // `@better-auth/sso` 1.7.30 inserts the provider through the transaction's
   // adapter, not the outer one: the wrapper must cover that inner adapter too,
   // or the unique-index loser is a 500 again.
   it("a unique violation on the ssoProvider insert in the transaction adapter is upstream's 422", async () => {
