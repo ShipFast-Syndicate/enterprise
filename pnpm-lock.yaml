@@ -93,6 +93,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^5.0.5
         version: 5.1.2(vitest@5.1.2)
+      axe-core:
+        specifier: ^4.14.1
+        version: 4.14.1
       better-auth:
         specifier: 1.7.30
         version: 1.7.30(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261208.1)(@electric-sql/pglite@0.6.3)(@libsql/client@0.18.0)(@types/pg@8.23.1)(kysely@0.29.5)(pg@8.23.1))(pg@8.23.1)(vitest@5.1.2)
@@ -1695,6 +1698,10 @@ packages:
 
   ast-v8-to-istanbul@1.0.8:
     resolution: {integrity: sha512-lPdpagk13ANXV+HClJEpCZM7kUsl5XcvgqKzZhaj6Ve1ZFICcY2sGhAN1n1vT0tML6EclT7bfVgTxqL57Gkpow==}
+
+  axe-core@4.14.1:
+    resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
+    engines: {node: '>=4'}
 
   balanced-match@4.0.4:
     resolution: {integrity: sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==}
@@ -4966,6 +4973,8 @@ snapshots:
       '@jridgewell/trace-mapping': 0.3.31
       estree-walker: 3.0.3
       js-tokens: 10.0.1
+
+  axe-core@4.14.1: {}
 
   balanced-match@4.0.4: {}
 

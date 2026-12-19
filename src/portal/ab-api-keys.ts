@@ -181,14 +181,18 @@ export class AbApiKeys extends AbElement {
         </thead>
         <tbody>
           ${this.keys.map(
-            (k) => html`
+            (k, i) => html`
               <tr>
-                <td>${k.name ?? "—"}</td>
+                <td id="ab-key-${i}">${k.name ?? "—"}</td>
                 <td>${k.start ?? k.prefix ?? "—"}</td>
                 <td>${k.createdAt}</td>
                 <td>${k.expiresAt ?? this.t("apiKeys.never")}</td>
                 <td>
-                  <button type="button" @click=${() => void this.handleDelete(k)}>
+                  <button
+                    type="button"
+                    aria-describedby="ab-key-${i}"
+                    @click=${() => void this.handleDelete(k)}
+                  >
                     ${this.t("apiKeys.delete")}
                   </button>
                 </td>
@@ -199,7 +203,11 @@ export class AbApiKeys extends AbElement {
       </table>
       ${this.keys.length === 0 ? html`<p class="ab-muted">${this.t("apiKeys.noKeys")}</p>` : ""}
       <form @submit=${(e: SubmitEvent) => void this.handleCreate(e)}>
-        <input name="name" placeholder=${this.t("apiKeys.name")} />
+        <input
+          name="name"
+          placeholder=${this.t("apiKeys.name")}
+          aria-label=${this.t("apiKeys.name")}
+        />
         <select name="expiresIn" aria-label=${this.t("apiKeys.col.expires")}>
           ${EXPIRES_IN_OPTIONS.map(
             (opt) => html`<option value=${opt.value}>${this.t(opt.label)}</option>`,

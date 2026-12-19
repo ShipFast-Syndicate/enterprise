@@ -77,6 +77,16 @@ export class AbElement extends LitElement {
       padding: var(--ab-space-2) var(--ab-space-3);
       cursor: pointer;
     }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible,
+    a:focus-visible,
+    [tabindex]:focus-visible {
+      outline: var(--ab-border);
+      outline-color: var(--ab-color-text);
+      outline-offset: var(--ab-space-1);
+    }
     button:disabled {
       opacity: 0.6;
       cursor: default;

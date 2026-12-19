@@ -202,13 +202,14 @@ export class AbMembers extends AbElement {
         </thead>
         <tbody>
           ${this.members.map(
-            (m) => html`
+            (m, i) => html`
               <tr>
-                <td>${m.email ?? m.userId}</td>
+                <td id="ab-member-${i}">${m.email ?? m.userId}</td>
                 <td>${m.name ?? ""}</td>
                 <td>
                   <select
                     aria-label=${this.t("members.col.role")}
+                    aria-describedby="ab-member-${i}"
                     @change=${(e: Event) => void this.handleRoleChange(m, e)}
                   >
                     ${ROLES.map(
@@ -221,7 +222,11 @@ export class AbMembers extends AbElement {
                 </td>
                 <td>${m.teams.join(", ")}</td>
                 <td>
-                  <button type="button" @click=${() => void this.handleRemove(m)}>
+                  <button
+                    type="button"
+                    aria-describedby="ab-member-${i}"
+                    @click=${() => void this.handleRemove(m)}
+                  >
                     ${this.t("common.remove")}
                   </button>
                 </td>
@@ -252,7 +257,13 @@ export class AbMembers extends AbElement {
       </div>
 
       <form @submit=${(e: SubmitEvent) => void this.handleInvite(e)}>
-        <input type="email" name="email" placeholder="email@example.com" required />
+        <input
+          type="email"
+          name="email"
+          placeholder="email@example.com"
+          aria-label=${this.t("members.col.email")}
+          required
+        />
         <select name="role" aria-label=${this.t("members.col.role")}>
           ${ROLES.map((r) => html`<option value=${r}>${this.roleLabel(r)}</option>`)}
         </select>

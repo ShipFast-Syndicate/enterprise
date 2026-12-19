@@ -217,10 +217,16 @@ export class AbAuditLog extends AbElement {
         <input
           name="actorId"
           placeholder=${this.t("audit.actorId")}
+          aria-label=${this.t("audit.actorId")}
           .value=${this.filters.actorId}
         />
-        <input name="from" type="date" .value=${this.filters.from} />
-        <input name="to" type="date" .value=${this.filters.to} />
+        <input
+          name="from"
+          type="date"
+          aria-label=${this.t("audit.from")}
+          .value=${this.filters.from}
+        />
+        <input name="to" type="date" aria-label=${this.t("audit.to")} .value=${this.filters.to} />
         <button type="submit">${this.t("audit.filter")}</button>
       </form>
 

@@ -29,7 +29,7 @@
 // `.message`) are shown only in the `test-login` step — every other step
 // uses `renderError` (`./base.ts`), same as every other portal component.
 
-import { html, css, type TemplateResult } from "lit";
+import { html, css, type PropertyValues, type TemplateResult } from "lit";
 import { AbElement } from "./base";
 import { PortalError } from "./api";
 
@@ -185,6 +185,38 @@ export class AbSsoWizard extends AbElement {
     super.disconnectedCallback();
     window.removeEventListener("storage", this.handleStorage);
     this.stopPolling();
+  }
+
+  /** Set in `willUpdate` when a step change removes the control the user was on; cleared once a control is focused. */
+  private restoreFocus = false;
+
+  // A step change swaps the whole panel, which destroys the control that held
+  // keyboard focus and leaves it on <body> (WCAG 2.4.3 Focus Order). When focus
+  // was inside the wizard, hand it to the first control of the new step. A step
+  // change nobody was interacting with (the initial load resolving the step)
+  // never moves focus. The request stays pending across a step that renders no
+  // control (`register` shows only a loading paragraph, so submitting the choose
+  // form passes through it), and is satisfied by the next step that has one.
+  protected override willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
+    if (
+      changed.has("step") &&
+      changed.get("step") !== undefined &&
+      this.shadowRoot?.activeElement
+    ) {
+      this.restoreFocus = true;
+    }
+  }
+
+  protected override updated(changed: PropertyValues): void {
+    super.updated(changed);
+    if (!this.restoreFocus) return;
+    const control = this.shadowRoot?.querySelector<HTMLElement>(
+      "input:not([disabled]),select,textarea,button:not([disabled])",
+    );
+    if (!control) return;
+    this.restoreFocus = false;
+    control.focus();
   }
 
   private async fetchProviders(): Promise<void> {
@@ -422,26 +454,58 @@ export class AbSsoWizard extends AbElement {
         SAML
       </label>
       <form @submit=${(e: SubmitEvent) => void this.handleChooseSubmit(e)}>
-        <input name="providerId" placeholder=${this.t("sso.providerId")} required />
-        <input name="issuer" placeholder=${this.t("sso.issuer")} required />
-        <input name="domain" placeholder=${this.t("sso.domain")} required />
+        <input
+          name="providerId"
+          placeholder=${this.t("sso.providerId")}
+          aria-label=${this.t("sso.providerId")}
+          required
+        />
+        <input
+          name="issuer"
+          placeholder=${this.t("sso.issuer")}
+          aria-label=${this.t("sso.issuer")}
+          required
+        />
+        <input
+          name="domain"
+          placeholder=${this.t("sso.domain")}
+          aria-label=${this.t("sso.domain")}
+          required
+        />
         ${
           this.ssoType === "oidc"
             ? html`
-                <input name="clientId" placeholder=${this.t("sso.clientId")} required />
+                <input
+                  name="clientId"
+                  placeholder=${this.t("sso.clientId")}
+                  aria-label=${this.t("sso.clientId")}
+                  required
+                />
                 <input
                   name="clientSecret"
                   type="password"
                   placeholder=${this.t("sso.clientSecret")}
+                  aria-label=${this.t("sso.clientSecret")}
                   required
                 />
               `
             : html`
-                <input name="entryPoint" placeholder=${this.t("sso.entryPoint")} required />
-                <textarea name="cert" placeholder=${this.t("sso.cert")} required></textarea>
+                <input
+                  name="entryPoint"
+                  placeholder=${this.t("sso.entryPoint")}
+                  aria-label=${this.t("sso.entryPoint")}
+                  required
+                />
+                <textarea
+                  name="cert"
+                  placeholder=${this.t("sso.cert")}
+                  aria-label=${this.t("sso.cert")}
+                  required
+                ></textarea>
                 <textarea
                   name="idpMetadata"
                   placeholder=${this.t("sso.idpMetadata")}
+                  aria-label=${this.t("sso.idpMetadata")}
                   required
                 ></textarea>
                 <label>
@@ -452,8 +516,16 @@ export class AbSsoWizard extends AbElement {
                     @change=${(e: Event) => void this.handleMetadataFile(e)}
                   />
                 </label>
-                <input name="spEntityId" placeholder=${this.t("sso.spEntityId")} />
-                <input name="callbackUrl" placeholder=${this.t("sso.callbackUrl")} />
+                <input
+                  name="spEntityId"
+                  placeholder=${this.t("sso.spEntityId")}
+                  aria-label=${this.t("sso.spEntityId")}
+                />
+                <input
+                  name="callbackUrl"
+                  placeholder=${this.t("sso.callbackUrl")}
+                  aria-label=${this.t("sso.callbackUrl")}
+                />
               `
         }
         <button type="submit">${this.t("sso.register")}</button>
