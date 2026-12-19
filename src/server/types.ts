@@ -256,7 +256,9 @@ export interface EnterpriseOptions {
    * tunes them: `requireSignedAssertions` (default `true`) the provider must
    * have `wantAssertionsSigned: true` (`SSO_SAML_UNSIGNED_ASSERTIONS`);
    * `requireCertificatePin` (default `true`) its signing certificates must
-   * all be under `samlCertificateFingerprints` (`SSO_SAML_CERT_NOT_PINNED`);
+   * all be under `samlCertificateFingerprints`, or pinned per provider by an
+   * `allowedIssuers` predicate that returns `true` for their
+   * `samlCertFingerprints` (`SSO_SAML_CERT_NOT_PINNED`);
    * `allowIdpInitiated` (default `false`) lets an unsolicited assertion
    * through. A set `samlPolicy` also turns on upstream's `InResponseTo`
    * check, which binds a response to one AuthnRequest and so refuses a replay.

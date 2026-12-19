@@ -534,6 +534,27 @@ describe("sso.samlPolicy — SAML under sso.oidcClaims (1.4)", () => {
     expect(await unpinned.json()).toMatchObject({ code: "SSO_SAML_CERT_NOT_PINNED" });
   });
 
+  it("a per-provider pin (the allowedIssuers predicate) satisfies requireCertificatePin at registration; a mismatching one is refused (FEAT-enterprise-0013)", async () => {
+    const fingerprint = new X509Certificate(IDP_CERT).fingerprint256
+      .replaceAll(":", "")
+      .toLowerCase();
+    // OIDC rows (no certificate) pass; a SAML row passes only on its pinned certificate.
+    const pinnedTo =
+      (pinned: string) => async (_issuer: string, ctx: { samlCertFingerprints: string[] }) =>
+        ctx.samlCertFingerprints.every((fp) => fp === pinned);
+    const { t, orgId, ownerCookie } = await world({
+      ...STRICT_ALL,
+      allowedIssuers: pinnedTo(fingerprint),
+    });
+    const ok = await registerSaml(t, ownerCookie, samlBody(orgId));
+    expect(ok.status).toBe(200);
+
+    const other = await world({ ...STRICT_ALL, allowedIssuers: pinnedTo("ab".repeat(32)) });
+    const mismatch = await registerSaml(other.t, other.ownerCookie, samlBody(other.orgId));
+    expect(mismatch.status).toBe(400);
+    expect(await mismatch.json()).toMatchObject({ code: "SSO_SAML_CERT_NOT_PINNED" });
+  });
+
   it("an IdP-initiated assertion is refused by default under oidcClaims (unsolicited_response)", async () => {
     // The shared mint helper signs the Response, not the Assertion, so this
     // case relaxes `requireSignedAssertions`; the pin and IdP-initiated rules

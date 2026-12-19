@@ -630,14 +630,17 @@ const SP_WANTS_SIGNED = /WantAssertionsSigned\s*=\s*["']?(?:true|1)\b/i;
  * be `true` and custom SP metadata (which upstream lets override it) must say
  * so too. Certificate pin: the configuration's whole trust root must be under
  * `sso.samlCertificateFingerprints` — with no `allowedIssuers` list too, which
- * is what makes it a per-provider pin and not only a deployment-wide one.
+ * is what makes it a per-provider pin and not only a deployment-wide one — or,
+ * when `sso.allowedIssuers` is a predicate, that predicate must accept the
+ * provider with its trust root's fingerprints (`samlTrustRootPinnedPerProvider`).
  */
-export function samlPolicyRefusal(
+export async function samlPolicyRefusal(
   opts: EnterpriseOptions | undefined,
   policy: SamlPolicy,
   samlConfig: unknown,
   issuer: string,
-): SamlPolicyRefusal | null {
+  organizationId: string | null = null,
+): Promise<SamlPolicyRefusal | null> {
   if (!isRecord(samlConfig)) return "SSO_SAML_UNSIGNED_ASSERTIONS";
   if (policy.requireSignedAssertions) {
     const sp = isRecord(samlConfig.spMetadata) ? samlConfig.spMetadata.metadata : undefined;
@@ -646,11 +649,46 @@ export function samlPolicyRefusal(
   }
   if (policy.requireCertificatePin) {
     const root = collectSamlTrustRoot(samlConfig, issuer);
-    if (!root || !samlTrustRootPinned(opts?.sso?.samlCertificateFingerprints, root)) {
-      return "SSO_SAML_CERT_NOT_PINNED";
-    }
+    if (!root) return "SSO_SAML_CERT_NOT_PINNED";
+    const pinned =
+      samlTrustRootPinned(opts?.sso?.samlCertificateFingerprints, root) ||
+      (await samlTrustRootPinnedPerProvider(opts, issuer, samlConfig, root, organizationId));
+    if (!pinned) return "SSO_SAML_CERT_NOT_PINNED";
   }
   return null;
+}
+
+/**
+ * The per-provider pin behind `sso.samlPolicy.requireCertificatePin`: with
+ * `sso.allowedIssuers` as a predicate, the predicate is the pin. It is called
+ * exactly as `issuerAllowed` calls it — the issuer and `{ organizationId,
+ * endpoints, samlCertFingerprints }` — and only a `true` verdict counts as
+ * pinned. No predicate (absent or the array form, which pins through
+ * `sso.samlCertificateFingerprints`), an unreadable trust root or endpoint
+ * set, no readable certificate, or a throw → `false` (fail closed).
+ */
+export async function samlTrustRootPinnedPerProvider(
+  opts: EnterpriseOptions | undefined,
+  issuer: string,
+  samlConfig: unknown,
+  root: SamlTrustRoot,
+  organizationId: string | null,
+): Promise<boolean> {
+  const predicate = opts?.sso?.allowedIssuers;
+  if (typeof predicate !== "function") return false;
+  if (root.certFingerprints === null || root.certFingerprints.length === 0) return false;
+  const endpoints = collectIdpEndpoints(null, samlConfig);
+  if (endpoints === null) return false;
+  try {
+    const verdict = await predicate(issuer, {
+      organizationId,
+      endpoints,
+      samlCertFingerprints: root.certFingerprints,
+    });
+    return verdict === true;
+  } catch {
+    return false;
+  }
 }
 
 /** A SAML configuration that does not meet `sso.samlPolicy` is refused at registration and update. */
@@ -661,7 +699,7 @@ export function samlPolicyError(refusal: SamlPolicyRefusal): APIError {
       message:
         refusal === "SSO_SAML_UNSIGNED_ASSERTIONS"
           ? "This deployment requires signed SAML assertions (sso.samlPolicy.requireSignedAssertions); set samlConfig.wantAssertionsSigned to true."
-          : "This deployment requires the SAML signing certificate to be pinned (sso.samlPolicy.requireCertificatePin) under sso.samlCertificateFingerprints.",
+          : "This deployment requires the SAML signing certificate to be pinned (sso.samlPolicy.requireCertificatePin) under sso.samlCertificateFingerprints or by the sso.allowedIssuers predicate.",
     }),
   );
 }
@@ -802,11 +840,12 @@ async function guardRegister(
   if (samlOptedOut(opts) && isRecord(body.samlConfig)) throw unsupportedProtocolError();
   const samlPolicy = effectiveSamlPolicy(opts);
   if (samlPolicy && isRecord(body.samlConfig)) {
-    const refusal = samlPolicyRefusal(
+    const refusal = await samlPolicyRefusal(
       opts,
       samlPolicy,
       body.samlConfig,
       stringField(body, "issuer") ?? "",
+      isOrgId(body.organizationId) ? body.organizationId : null,
     );
     if (refusal) throw samlPolicyError(refusal);
   }
@@ -856,11 +895,12 @@ async function guardUpdate(
   const samlPolicy = effectiveSamlPolicy(opts);
   if (samlPolicy && isRecord(body.samlConfig)) {
     const merged = mergedProviderConfig(provider, body);
-    const refusal = samlPolicyRefusal(
+    const refusal = await samlPolicyRefusal(
       opts,
       samlPolicy,
       merged.samlConfig,
       stringField(body, "issuer") ?? provider.issuer,
+      provider.organizationId,
     );
     if (refusal) throw samlPolicyError(refusal);
   }
