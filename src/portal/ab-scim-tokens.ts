@@ -172,16 +172,20 @@ export class AbScimTokens extends AbElement {
         </thead>
         <tbody>
           ${this.tokens.map(
-            (t) => html`
+            (t, i) => html`
               <tr>
-                <td>${t.providerId}</td>
+                <td id="ab-scim-${i}">${t.providerId}</td>
                 <td>${t.createdAt ?? "—"}</td>
                 <td>${t.lastUsedAt ?? "—"}</td>
                 <td>
-                  <button type="button" @click=${() => void this.handleRevoke(t)}>
+                  <button
+                    type="button"
+                    aria-describedby="ab-scim-${i}"
+                    @click=${() => void this.handleRevoke(t)}
+                  >
                     ${t.status === "decommissioning" ? this.t("scim.continueRemoval") : this.t("scim.revoke")}
                   </button>
-                  ${t.status === "decommissioning" ? html`<span role="status">${this.t("scim.removalInProgress")}</span>` : html`<button type="button" @click=${() => void this.handleRotate(t)}>${this.t("scim.rotate")}</button>`}
+                  ${t.status === "decommissioning" ? html`<span role="status">${this.t("scim.removalInProgress")}</span>` : html`<button type="button" aria-describedby="ab-scim-${i}" @click=${() => void this.handleRotate(t)}>${this.t("scim.rotate")}</button>`}
                 </td>
               </tr>
             `,

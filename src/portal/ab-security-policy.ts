@@ -297,12 +297,13 @@ export class AbSecurityPolicy extends AbElement {
             </thead>
             <tbody>
               ${Object.entries(this.groupRoleMap).map(
-                ([name, role]) => html`
+                ([name, role], i) => html`
                   <tr>
-                    <td>${name}</td>
+                    <td id="ab-group-${i}">${name}</td>
                     <td>
                       <select
                         aria-label=${this.t("policy.col.role")}
+                        aria-describedby="ab-group-${i}"
                         @change=${(e: Event) =>
                           this.changeGroupRole(name, (e.target as HTMLSelectElement).value as Role)}
                       >
@@ -315,7 +316,11 @@ export class AbSecurityPolicy extends AbElement {
                       </select>
                     </td>
                     <td>
-                      <button type="button" @click=${() => this.removeGroupRow(name)}>
+                      <button
+                        type="button"
+                        aria-describedby="ab-group-${i}"
+                        @click=${() => this.removeGroupRow(name)}
+                      >
                         ${this.t("common.remove")}
                       </button>
                     </td>
@@ -327,6 +332,7 @@ export class AbSecurityPolicy extends AbElement {
           <div class="ab-row-add">
             <input
               placeholder=${this.t("policy.groupName")}
+              aria-label=${this.t("policy.groupName")}
               .value=${this.newRowName}
               @input=${(e: Event) => (this.newRowName = (e.target as HTMLInputElement).value)}
             />

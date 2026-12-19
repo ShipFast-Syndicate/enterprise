@@ -465,6 +465,15 @@ Details in
 `<ab-security-policy>`, `<ab-api-keys>`, `<ab-audit-log>`. They render a shadow DOM and talk to
 the `/enterprise/*` API directly — no server code needed beyond `enterprisePreset` above.
 
+**Accessibility.** The components target WCAG 2.2 AA out of the box, so an embedding app does not
+need local accessibility overrides: every select, input, textarea and button has an accessible name
+(in all five locales; buttons repeated per table row are tied to their row with `aria-describedby`),
+focus order is document order, the shared base styles draw a `:focus-visible` outline, and moving
+between `<ab-sso-wizard>` steps keeps keyboard focus inside the wizard. The package test suite
+runs axe-core (WCAG 2.0/2.1/2.2 A and AA tags) over every component in each state it renders
+controls in. Colour contrast depends on the `--ab-*` theme you supply, so verify it against your
+own palette.
+
 One scope caveat: **API keys are per user, not per organization.** `<ab-api-keys>` drives
 upstream `/api-key/list` and `/api-key/create`, which are scoped to the signed-in user, so an
 org's security screen shows and creates _that user's_ keys wherever they were created. Keys are
