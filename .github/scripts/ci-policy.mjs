@@ -7,6 +7,7 @@ export const requiredJobs = [
   "contracts",
   "node",
   "postgres",
+  "peer-floor",
   "semgrep",
   "trivy",
   "gitleaks",

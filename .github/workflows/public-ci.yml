@@ -105,6 +105,24 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres
         run: pnpm test:pg
 
+  peer-floor:
+    # The declared peer floor is true: the better-auth family is installed at
+    # exactly the lowest version the peer range allows (in a scratch copy) and
+    # the 1.3 SSO option suites (claims policy, domain binding, SAML policy,
+    # resolver, sign-in) run there. See qa/pdr/F-FEAT-0015-sso-peer-floor.sh.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+      - name: SSO options at the declared peer floor
+        run: qa/pdr/F-FEAT-0015-sso-peer-floor.sh
+
   semgrep:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -305,6 +323,7 @@ jobs:
         contracts,
         node,
         postgres,
+        peer-floor,
         semgrep,
         trivy,
         gitleaks,
