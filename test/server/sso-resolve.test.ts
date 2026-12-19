@@ -235,6 +235,73 @@ describe("composeSsoResolvers — protocol", () => {
     }
   });
 
+  describe("requireCertificatePin — static map and per-provider pin (FEAT-enterprise-0013)", () => {
+    const CERT_FP = new X509Certificate(IDP_CERT).fingerprint256.replaceAll(":", "").toLowerCase();
+    /** A consumer predicate that pins each provider's certificate: the provider's org → its fingerprints. */
+    const perProviderPin = (pins: Record<string, string[]>) =>
+      vi.fn(
+        async (
+          _issuer: string,
+          ctx: { organizationId: string | null; samlCertFingerprints: string[] },
+        ) =>
+          ctx.samlCertFingerprints.length > 0 &&
+          ctx.samlCertFingerprints.every((fp) =>
+            (pins[ctx.organizationId ?? ""] ?? []).includes(fp),
+          ),
+      );
+    const POLICY = { samlPolicy: { requireCertificatePin: true } } as const;
+
+    it("a static pin under samlCertificateFingerprints signs in", async () => {
+      const { run, baseResolver } = setup({ ...POLICY, ...PINS }, samlTables());
+      expect(await run(samlInput())).toEqual({ action: "continue" });
+      expect(baseResolver).toHaveBeenCalledTimes(1);
+    });
+
+    it("a per-provider pin (the allowedIssuers predicate) signs in with an empty static map", async () => {
+      const allowedIssuers = perProviderPin({ "org-1": [CERT_FP] });
+      const { run, baseResolver } = setup(
+        { ...POLICY, allowedIssuers, samlCertificateFingerprints: {} },
+        samlTables(),
+      );
+      expect(await run(samlInput())).toEqual({ action: "continue" });
+      expect(baseResolver).toHaveBeenCalledTimes(1);
+      expect(allowedIssuers).toHaveBeenCalledWith(SAML_ENTITY, {
+        organizationId: "org-1",
+        endpoints: expect.arrayContaining([SAML_ENTITY]),
+        samlCertFingerprints: [CERT_FP],
+      });
+      expect(notePolicyRefusal).not.toHaveBeenCalled();
+    });
+
+    it("a certificate that does not match its per-provider pin is refused SSO_SAML_CERT_NOT_PINNED", async () => {
+      const { run, baseResolver } = setup(
+        { ...POLICY, allowedIssuers: perProviderPin({ "org-1": ["ab".repeat(32)] }) },
+        samlTables(),
+      );
+      await expectRefusal(run(samlInput()), "SSO_SAML_CERT_NOT_PINNED");
+      expect(baseResolver).not.toHaveBeenCalled();
+    });
+
+    it("neither a static nor a per-provider pin is refused SSO_SAML_CERT_NOT_PINNED (array allow-list, no predicate, a throwing predicate)", async () => {
+      for (const sso of [
+        { ...POLICY },
+        { ...POLICY, allowedIssuers: [SAML_ENTITY] },
+        { ...POLICY, allowedIssuers: perProviderPin({ "org-2": [CERT_FP] }) },
+        {
+          ...POLICY,
+          allowedIssuers: async () => {
+            throw new Error("pin store down");
+          },
+        },
+      ]) {
+        const { run, baseResolver } = setup(sso, samlTables());
+        await expectRefusal(run(samlInput()), "SSO_SAML_CERT_NOT_PINNED");
+        expect(baseResolver).not.toHaveBeenCalled();
+        vi.mocked(notePolicyRefusal).mockClear();
+      }
+    });
+  });
+
   it("samlPolicy can switch a pin off; an unreadable stored config is refused", async () => {
     const { run } = setup(
       { samlPolicy: { requireCertificatePin: false, requireSignedAssertions: false } },

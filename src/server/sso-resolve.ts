@@ -334,11 +334,12 @@ async function resolveSaml(
   const provider = await findPersistedSsoProvider(input, context);
   if (!provider) return refuse("SSO_PROVIDER_UNRESOLVED");
   if (policy) {
-    const refusal = samlPolicyRefusal(
+    const refusal = await samlPolicyRefusal(
       opts,
       policy,
       parseOidcConfig(provider.samlConfig),
       provider.issuer,
+      provider.organizationId ?? null,
     );
     if (refusal) return refuse(refusal);
   }

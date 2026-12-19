@@ -152,6 +152,10 @@ applied to the `issuer` **and** to the trust root the configuration actually poi
 OIDC every endpoint (upstream fetches the keys from the tenant-supplied JWKS), for SAML the
 entity id/entry point **and the signing certificates**, which must be pinned in
 `sso.samlCertificateFingerprints` (a SAML provider with no pins is refused — fail closed).
+`sso.samlPolicy.requireCertificatePin` accepts either that static pin or a per-provider pin: an
+`sso.allowedIssuers` predicate that returns `true` for the provider's certificate fingerprints
+(`samlCertFingerprints`). A provider with neither pin, or a certificate that does not match its pin,
+is refused with `SSO_SAML_CERT_NOT_PINNED` (docs/sso.md).
 Stored providers are re-checked at every sign-in. SSO
 sign-ins are bound to the signing provider's verified domain by default
 (`sso.domainBinding`) — that, not the allow-list, is the per-tenant control; `domainBinding:

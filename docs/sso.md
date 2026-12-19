@@ -554,12 +554,23 @@ e-mail alone. If you need the local flag too, that is a separate decision
 `oidcClaims` bind OIDC providers only: a SAML assertion has no ID-token claims.
 SAML has its own pins, checked at registration, at update and at every sign-in:
 
-| Option                               | Default | Effect                                                                                                                        |
-| ------------------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `samlPolicy.requireSignedAssertions` | `true`  | The provider needs `wantAssertionsSigned: true` (and SP metadata that agrees); else `SSO_SAML_UNSIGNED_ASSERTIONS`.           |
-| `samlPolicy.requireCertificatePin`   | `true`  | Every signing certificate must be under `sso.samlCertificateFingerprints` for its entity id; else `SSO_SAML_CERT_NOT_PINNED`. |
-| `samlPolicy.allowIdpInitiated`       | `false` | `true` lets an unsolicited assertion (no `InResponseTo`) through. Otherwise upstream refuses it (`unsolicited_response`).     |
-| `samlPolicy: false`                  | —       | Opt out of SAML: every SAML provider is refused (`SSO_POLICY_UNSUPPORTED_PROTOCOL`).                                          |
+| Option                               | Default | Effect                                                                                                                                                                                                                 |
+| ------------------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `samlPolicy.requireSignedAssertions` | `true`  | The provider needs `wantAssertionsSigned: true` (and SP metadata that agrees); else `SSO_SAML_UNSIGNED_ASSERTIONS`.                                                                                                    |
+| `samlPolicy.requireCertificatePin`   | `true`  | Every signing certificate must be pinned: under `sso.samlCertificateFingerprints` for its entity id, or per provider by an `sso.allowedIssuers` predicate that returns `true` for it; else `SSO_SAML_CERT_NOT_PINNED`. |
+| `samlPolicy.allowIdpInitiated`       | `false` | `true` lets an unsolicited assertion (no `InResponseTo`) through. Otherwise upstream refuses it (`unsolicited_response`).                                                                                              |
+| `samlPolicy: false`                  | —       | Opt out of SAML: every SAML provider is refused (`SSO_POLICY_UNSUPPORTED_PROTOCOL`).                                                                                                                                   |
+
+**Per-provider certificate pin.** A deployment that pins each SAML provider's certificate itself (for
+example from the provider row it attested) does so with the predicate form of `sso.allowedIssuers`.
+`requireCertificatePin` accepts that pin: when the static map does not pin the certificate, the predicate
+is called as it is for the allow-list, with `(issuer, { organizationId, endpoints, samlCertFingerprints })`
+(lowercase hex SHA-256, no colons). Only a `true` verdict counts as pinned. The predicate must compare
+`samlCertFingerprints` with that provider's pin: a predicate that returns `true` without reading the
+fingerprints pins nothing. A provider with neither pin, an unreadable certificate, a predicate that
+returns anything other than `true` or throws, and a certificate that does not match its pin are all
+refused with `SSO_SAML_CERT_NOT_PINNED`. The array form of `allowedIssuers` pins only through
+`sso.samlCertificateFingerprints`.
 
 The defaults in the table apply when `samlPolicy` is an object **or** any
 `oidcClaims` option is on (SAML used to be refused outright then); with neither,
