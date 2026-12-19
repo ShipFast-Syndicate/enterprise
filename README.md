@@ -472,7 +472,8 @@ focus order is document order, the shared base styles draw a `:focus-visible` ou
 between `<ab-sso-wizard>` steps keeps keyboard focus inside the wizard. The package test suite
 runs axe-core (WCAG 2.0/2.1/2.2 A and AA tags) over every component in each state it renders
 controls in. Colour contrast depends on the `--ab-*` theme you supply, so verify it against your
-own palette.
+own palette. The `:focus-visible` ring reuses your `--ab-border` token, so keep it a visible
+line (at least 2px, never `none`) or the focus indicator disappears.
 
 One scope caveat: **API keys are per user, not per organization.** `<ab-api-keys>` drives
 upstream `/api-key/list` and `/api-key/create`, which are scoped to the signed-in user, so an

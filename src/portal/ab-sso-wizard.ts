@@ -187,27 +187,36 @@ export class AbSsoWizard extends AbElement {
     this.stopPolling();
   }
 
-  /** Set in `willUpdate` when a step change is about to remove the control the user was on. */
+  /** Set in `willUpdate` when a step change removes the control the user was on; cleared once a control is focused. */
   private restoreFocus = false;
 
   // A step change swaps the whole panel, which destroys the control that held
   // keyboard focus and leaves it on <body> (WCAG 2.4.3 Focus Order). When focus
   // was inside the wizard, hand it to the first control of the new step. A step
   // change nobody was interacting with (the initial load resolving the step)
-  // never moves focus.
+  // never moves focus. The request stays pending across a step that renders no
+  // control (`register` shows only a loading paragraph, so submitting the choose
+  // form passes through it), and is satisfied by the next step that has one.
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
-    this.restoreFocus =
-      changed.has("step") && changed.get("step") !== undefined && !!this.shadowRoot?.activeElement;
+    if (
+      changed.has("step") &&
+      changed.get("step") !== undefined &&
+      this.shadowRoot?.activeElement
+    ) {
+      this.restoreFocus = true;
+    }
   }
 
   protected override updated(changed: PropertyValues): void {
     super.updated(changed);
     if (!this.restoreFocus) return;
+    const control = this.shadowRoot?.querySelector<HTMLElement>(
+      "input:not([disabled]),select,textarea,button:not([disabled])",
+    );
+    if (!control) return;
     this.restoreFocus = false;
-    this.shadowRoot
-      ?.querySelector<HTMLElement>("input:not([disabled]),select,textarea,button:not([disabled])")
-      ?.focus();
+    control.focus();
   }
 
   private async fetchProviders(): Promise<void> {

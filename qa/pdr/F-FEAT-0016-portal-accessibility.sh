@@ -16,9 +16,13 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-if pnpm exec vitest run --project portal test/portal/a11y-axe.test.ts test/portal/select-names.test.ts --retry 0 >/dev/null 2>&1; then
+cmd=(pnpm exec vitest run --project portal test/portal/a11y-axe.test.ts test/portal/select-names.test.ts --retry 0)
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+if "${cmd[@]}" >"$log" 2>&1; then
   echo "F-FEAT-0016: ok"
 else
-  echo "F-FEAT-0016: portal accessibility tests failed (run the command above for details)"
+  cat "$log"
+  echo "F-FEAT-0016: portal accessibility tests failed (command: ${cmd[*]})"
   exit 1
 fi

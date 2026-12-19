@@ -310,12 +310,69 @@ describe("portal keyboard focus order", () => {
     expect(el.shadowRoot!.activeElement?.getAttribute("role")).toBe("tab");
   });
 
-  it("sso wizard: moving to the next step puts focus inside the new step, not on <body>", async () => {
+  describe("sso wizard: submitting the choose form keeps focus inside the wizard", () => {
+    /** Mounts the wizard with `/enterprise/sso/register` held open until the returned function settles it. */
+    async function mountHeldRegister(): Promise<{
+      el: Mounted;
+      settle: (ok: boolean) => void;
+    }> {
+      const el = await mount("ab-sso-wizard", "en");
+      let settle!: (ok: boolean) => void;
+      const held = new Promise<boolean>((resolve) => {
+        settle = resolve;
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>(async (input) => {
+          if (String(input).includes("/enterprise/sso/register")) {
+            return (await held) ? jsonResponse({}) : new Response("{}", { status: 500 });
+          }
+          if (String(input).includes("/enterprise/sso/providers")) {
+            return jsonResponse({ providers: [PROVIDER] });
+          }
+          return route(input);
+        }),
+      );
+      const root = el.shadowRoot!;
+      for (const name of ["providerId", "issuer", "domain", "clientId", "clientSecret"]) {
+        root.querySelector<HTMLInputElement>(`input[name="${name}"]`)!.value = "x";
+      }
+      const submit = root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      submit.focus();
+      expect(root.activeElement).toBe(submit);
+      root
+        .querySelector("form")!
+        .dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
+      // The register step renders only the loading paragraph: no control to focus yet.
+      await vi.waitFor(() => expect(root.querySelector(".ab-loading")).not.toBeNull());
+      await el.updateComplete;
+      return { el, settle };
+    }
+
+    it("register succeeds: focus lands on a control of the verify-domain step, not <body>", async () => {
+      const { el, settle } = await mountHeldRegister();
+      settle(true);
+      await vi.waitFor(() => expect(el.shadowRoot!.querySelector("button")).not.toBeNull());
+      await el.updateComplete;
+      expect(el.step).toBe("verify-domain");
+      expect(el.shadowRoot!.activeElement).not.toBeNull();
+    });
+
+    it("register fails: focus returns to a control of the choose step, not <body>", async () => {
+      const { el, settle } = await mountHeldRegister();
+      settle(false);
+      await vi.waitFor(() => expect(el.step).toBe("choose"));
+      await el.updateComplete;
+      expect(el.shadowRoot!.activeElement).not.toBeNull();
+    });
+  });
+
+  it("sso wizard: a step change nobody interacted with never moves focus", async () => {
     const el = await mount("ab-sso-wizard", "en");
-    el.shadowRoot!.querySelector<HTMLInputElement>("input")!.focus();
+    expect(el.shadowRoot!.activeElement).toBeNull();
     Object.assign(el, { step: "verify-domain", provider: PROVIDER });
     await el.updateComplete;
-    await vi.waitFor(() => expect(el.shadowRoot!.activeElement).not.toBeNull());
+    expect(el.shadowRoot!.activeElement).toBeNull();
   });
 });
 
