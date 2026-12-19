@@ -517,6 +517,11 @@ response or the profile. In order, an OIDC sign-in is checked for:
    user already linked to a different subject through the same provider
    (`SSO_ACCOUNT_CONFLICT`).
 
+Step 6 is one function for both protocols: a SAML sign-in finds the user by the
+assertion's e-mail and the membership by the provider's organization and that
+user, exactly as an OIDC sign-in does, so the same person gets the same answer
+on either (`test/security/sso-membership-parity.test.ts`).
+
 Every refusal is a redirect with `?error=<code>`, no session, no row written, and
 an `auth.sign_in_refused` audit row naming the code and the provider. A database
 error becomes upstream's `SSO_USER_RESOLUTION_FAILED`, which also refuses. With
