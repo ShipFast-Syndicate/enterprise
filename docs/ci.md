@@ -21,6 +21,11 @@ Branch protection continues to use `ci / summary`. This job requires:
   run on in-process PGlite (`pnpm test:pg`, no Docker), so `pnpm test` covers
   both engines and each suite file runs once per dialect rather than being
   copied. When bumping the image, take the digest of the multi-arch index;
+- the `peer-floor` job: the better-auth family is installed at exactly the declared peer floor
+  (`1.7.10`, in a scratch copy of the tracked files) and the 1.3 SSO option suites (claims policy,
+  domain binding, SAML policy, resolver, sign-in) run there
+  (`qa/pdr/F-FEAT-0015-sso-peer-floor.sh`). It also requires the README peer range to match the
+  declared floor. If the suites fail at the floor, raise the peer floor with a semver note instead;
 - Semgrep's configured code/security rule sets;
 - Trivy CRITICAL/HIGH vulnerabilities, secrets and configuration findings;
 - Gitleaks full-history scanning with `.gitleaks.toml`;

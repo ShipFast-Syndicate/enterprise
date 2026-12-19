@@ -390,6 +390,15 @@ function assertClosure(caller, workflow) {
   assert.ok(pgSuites, "postgres job runs pnpm test:pg");
   assert.match(pgSuites.env.TEST_DATABASE_URL, /^postgres:\/\/\w+@localhost:5432\/\w+$/);
   assert.ok(workflow.jobs.summary.needs.includes("postgres"));
+  // The peer-floor job proves the declared better-auth floor (FEAT-enterprise-0015):
+  // it runs the PDR script that installs the family at the floor and runs the SSO suites.
+  const peerFloor = workflow.jobs["peer-floor"];
+  assert.ok(peerFloor, "peer-floor job exists");
+  assert.ok(
+    peerFloor.steps.some((step) => step.run === "qa/pdr/F-FEAT-0015-sso-peer-floor.sh"),
+    "peer-floor job runs the PDR script",
+  );
+  assert.ok(workflow.jobs.summary.needs.includes("peer-floor"));
   assert.ok(workflow.jobs.audit.steps.some((step) => step.run === "pnpm audit --audit-level=high"));
   assert.ok(
     workflow.jobs.contracts.steps.some(

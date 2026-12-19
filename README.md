@@ -51,7 +51,9 @@ releases this package is tested against (the security-patched floor), so you can
 `better-auth` and its `@better-auth/*` plugin set must be at `1.7.10` or later within 1.x (1.7.7 fixed
 GHSA-965c-763c-88jm, and 1.7.10 includes that fix). The package reads records better-auth writes
 (the magic-link pre-flight reads the pending link's verification row); CI runs the full suite
-against the latest 1.7.x release, but a future minor that changes those records may need a new
+against the latest 1.7.x release, and its `peer-floor` job installs the whole family at exactly `1.7.10` and
+runs the 1.3 SSO option suites there (`qa/pdr/F-FEAT-0015-sso-peer-floor.sh`), so the declared floor is proven,
+not assumed. A future minor that changes those records may need a new
 release of this package. Upgrade `better-auth` and every `@better-auth/*` package together.
 The former advisory exception is removed. See [`docs/security.md`](./docs/security.md)
 and the [migration guide](./docs/migration-1-7.md) for the new credential and identity model.
