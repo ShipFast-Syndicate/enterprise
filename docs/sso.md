@@ -606,14 +606,15 @@ cannot be switched on. Create the admin's user and membership first.
 
 ### Peer floor
 
-The resolver depends on upstream behaviour that was read in
-`@better-auth/sso` **1.7.19** only: `verifiedIdTokenClaims` on the resolver
+The resolver depends on upstream behaviour: `verifiedIdTokenClaims` on the resolver
 input, the `link` action with `profile: "preserve"`, the account-linking refusal
 being skipped for a resolver-selected user, and `organizationProvisioning.disabled`.
-That these exist at the `^1.7.10` peer floor is **not verified**. If a resolver
-call arrives without `verifiedIdTokenClaims`, the sign-in is refused
-`SSO_EMAIL_CLAIM_MISMATCH` rather than failing with a TypeError. Run 1.7.19 or
-newer before turning a 1.3 option on.
+These were first read in `@better-auth/sso` 1.7.19 and are **proven at the `^1.7.10`
+peer floor**: the `peer-floor` CI job installs the whole better-auth family at exactly
+`1.7.10` and runs every 1.3 SSO option suite there
+(`qa/pdr/F-FEAT-0015-sso-peer-floor.sh`). If a resolver call arrives without
+`verifiedIdTokenClaims`, the sign-in is refused `SSO_EMAIL_CLAIM_MISMATCH` rather than
+failing with a TypeError. A bump of the peer floor must keep that job green.
 
 ### What a refusal tells the caller
 

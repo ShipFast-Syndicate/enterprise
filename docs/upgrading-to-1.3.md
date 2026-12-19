@@ -14,12 +14,13 @@ sign-in options under `EnterpriseOptions.sso`:
 A deployment that sets none of them is unaffected: no schema change, no migration, no new
 dependency, no new HTTP route, the same plugin list in the same order, and the same configuration
 passed to `@better-auth/sso` (`resolveUser` is still the very same function). SQLite, libSQL and
-Postgres behave as before. The peer ranges are unchanged (`^1.7.10`), but the 1.3 options were
-written and tested against `@better-auth/sso` 1.7.19 only: whether `verifiedIdTokenClaims`, the
-resolver's `link` / `profile: "preserve"` action and `organizationProvisioning.disabled` exist at
-1.7.10 is **not verified**. Run 1.7.19 or newer before turning any 1.3 option on (a resolver call
-without `verifiedIdTokenClaims` is refused `SSO_EMAIL_CLAIM_MISMATCH`, not crashed). Nothing changes
-when no option is set.
+Postgres behave as before. The peer ranges are unchanged (`^1.7.10`). The 1.3 options were written
+against `@better-auth/sso` 1.7.19 and are proven at the floor: CI's `peer-floor` job installs the
+better-auth family at exactly `1.7.10` and runs the 1.3 SSO option suites there, so
+`verifiedIdTokenClaims`, the resolver's `link` / `profile: "preserve"` action and
+`organizationProvisioning.disabled` are exercised at the lowest version the peer range allows (a
+resolver call without `verifiedIdTokenClaims` is refused `SSO_EMAIL_CLAIM_MISMATCH`, not crashed).
+Nothing changes when no option is set.
 
 Upgrading from 1.1.x or earlier: do [`docs/upgrading-to-1.2.md`](./upgrading-to-1.2.md) first.
 
@@ -127,7 +128,7 @@ signed-in IdP user that no account exists for their address
 ## Checklist
 
 - [ ] Nothing opted in: upgrade the package, nothing else.
-- [ ] Any 1.3 option on: `@better-auth/sso` is 1.7.19 or newer (the `^1.7.10` floor is not verified).
+- [ ] Any 1.3 option on: `@better-auth/sso` is within the declared `^1.7.10` range (CI proves the 1.3 options at 1.7.10).
 - [ ] `existingUsersOnly`: users and (with `requireMembership`) members exist, **including the admin
       who runs the wizard's test login**; provider is domain-verified; `accountLinking` untouched;
       SAML providers understood.
