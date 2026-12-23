@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Vendored from Alphabros/infra scripts/runner_loss_rerun.py at ffb65075d04073e130d5131dc051667a73253452 by scripts/runner_loss_rerun_vendor.py.
+# Vendored from Alphabros/infra scripts/runner_loss_rerun.py at 023553b94c14615bd706625546d002046eb1b002 by scripts/runner_loss_rerun_vendor.py.
 # Do not edit here: re-run the vendor script from infra.
 """Re-run the failed jobs of a workflow run when every failure is a lost runner.
 
@@ -10,8 +10,10 @@ This script is the `workflow_run` hook that does that re-run, with the caller re
 
 Bounds (task infra-ci-aws-spot-interrupted-jobs-auto-rerun-20261117):
   * only runner-loss failures: a failed job counts as one when a check annotation says the runner lost
-    communication with the server or received a shutdown signal. When ANY failed job of the attempt is
-    something else (a test, lint, a timeout, a cancelled job), nothing is re-run: `rerun-failed-jobs` would re-run that job too.
+    communication with the server or received a shutdown signal, or, for a container job, when its log shows
+    the Docker daemon died under it (is_dockerd_loss() below: a spot reclaim stops dockerd before the runner, so
+    GitHub writes no lost-runner annotation; task infra-runner-loss-rerun-cover-docker-daemon-loss-20261223).
+    When ANY failed job of the attempt is something else (a test, lint, a timeout, a cancelled job), nothing is re-run: `rerun-failed-jobs` would re-run that job too.
     The one exception is a summary job (`ci / summary`): it fails because an upstream job did, so a failed
     summary next to lost runners is re-run with them; a summary that fails with no lost runner is not.
     Likewise a job that failed (not timed out or cancelled) and `needs`, directly or through other jobs, a job
@@ -49,6 +51,13 @@ RUNNER_LOSS = re.compile(
     re.IGNORECASE,
 )
 
+# A container job whose Docker daemon died mid-step (klar run 51202512820 attempt 1, 2026-12-23): the running
+# step's `docker exec` ends with exit code 255 and no error of its own, then every later step and the container
+# teardown fails to reach the daemon socket. The runner process survives, so no annotation names a lost runner.
+DOCKER_EXEC_LOST = re.compile(r'##\[error\]Process completed with exit code 255\.$')
+DOCKERD_GONE = re.compile(r'error during connect: \w+ "http://%2Fvar%2Frun%2Fdocker\.sock/[^"]*": '
+                          r'(?:read unix [^ ]*: read: connection reset by peer|EOF)$')
+LOG_STAMP = re.compile(r'^\d{4}-\d\d-\d\dT[\d:.]+Z ')
 
 # Conclusions `rerun-failed-jobs` re-runs: a sibling that timed out or was cancelled is re-run with the lost one.
 FAILED = ('failure', 'timed_out', 'cancelled')
@@ -63,6 +72,21 @@ def is_runner_loss(annotations):
     # Only failure-level annotations: a test that prints a matching ::notice:: or ::warning:: is not a lost runner.
     return any(a.get('annotation_level') == 'failure' and RUNNER_LOSS.search(a.get('message') or '')
                for a in annotations)
+
+
+def is_dockerd_loss(log):
+    """True when a job log shows the Docker daemon dying under a container job.
+
+    The first error of the job must be the bare exit code 255 of the running step (anything before it means the
+    step failed on its own), and every later error must directly follow a failed connect to the daemon socket,
+    with at least one such error: one later error of another kind means the job also failed for its own reason.
+    """
+    lines = [LOG_STAMP.sub('', line).rstrip() for line in (log or '').splitlines()]
+    lines = [line for line in lines if line]
+    errors = [i for i, line in enumerate(lines) if line.startswith('##[error]')]
+    if len(errors) < 2 or not DOCKER_EXEC_LOST.match(lines[errors[0]]):
+        return False
+    return all(i > 0 and DOCKERD_GONE.search(lines[i - 1]) for i in errors[1:])
 
 
 def _scalar(value):
@@ -148,16 +172,18 @@ def _upstream(keys, workflow):
     return seen
 
 
-def decide(jobs, annotations, event_attempt, current_attempt, max_attempts, workflow=None):
+def decide(jobs, annotations, event_attempt, current_attempt, max_attempts, workflow=None, logs=None):
     """Return (action, reason, lost_job_names). action is 'rerun' or 'skip'.
 
     jobs: the jobs of the event's run attempt (GitHub API objects); annotations: {job id: [annotation, ...]};
-    workflow: the run's workflow_needs() map, or None when the workflow file could not be read.
+    workflow: the run's workflow_needs() map, or None when the workflow file could not be read;
+    logs: {job id: job log text} for the failed jobs no annotation marks as lost (see needs_log()).
     """
+    logs = logs or {}
     failed = [j for j in jobs if j.get('conclusion') in FAILED]
     if not failed:
         return 'skip', 'no failed job', []
-    lost = [j for j in failed if is_runner_loss(annotations.get(j['id'], []))]
+    lost = [j for j in failed if is_runner_loss(annotations.get(j['id'], [])) or is_dockerd_loss(logs.get(j['id']))]
     lost_keys = set().union(*(_job_keys(j.get('name'), workflow) for j in lost)) if workflow else set()
 
     def downstream_of_lost(j):
@@ -181,17 +207,28 @@ def decide(jobs, annotations, event_attempt, current_attempt, max_attempts, work
     return 'rerun', f'{len(lost)} job(s) lost their runner', names
 
 
-def api(path, token, method='GET'):
+def needs_log(j, annotations):
+    """Whether a job's log is worth a read: it failed (not timed out or cancelled), is no summary job, and no
+    annotation already says it lost its runner. Only a log can show a Docker daemon death."""
+    return (j.get('conclusion') == 'failure' and not SUMMARY_JOB.search(j.get('name') or '')
+            and not is_runner_loss(annotations.get(j['id'], [])))
+
+
+def api(path, token, method='GET', raw=False):
+    """Call the GitHub API: the decoded JSON, or with raw=True the body text (a job log)."""
     if not API.startswith('https://'):
         raise ValueError('refusing a non-https API origin')
     req = urllib.request.Request(API + path, method=method, headers={
-        'Authorization': f'Bearer {token}',
         'Accept': 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28',
     })
+    # Not forwarded on a redirect: a job log answers 302 to a pre-signed storage URL that must not get the token.
+    req.add_unredirected_header('Authorization', f'Bearer {token}')
     # API is the fixed https://api.github.com base and path carries only validated ids.
     with urllib.request.build_opener().open(req, timeout=30) as resp:
         body = resp.read()
+    if raw:
+        return body.decode('utf-8', 'replace')
     return json.loads(body) if body else {}
 
 
@@ -258,14 +295,18 @@ def main(argv=None):
             j['id']: api(f'/repos/{repo}/check-runs/{j["id"]}/annotations?per_page=50', token)
             for j in jobs if j.get('conclusion') in FAILED
         }
+        logs = {
+            j['id']: api(f'/repos/{repo}/actions/jobs/{j["id"]}/logs', token, raw=True)
+            for j in jobs if needs_log(j, annotations)
+        }
         run = api(f'/repos/{repo}/actions/runs/{run_id}', token)
         current = int(run.get('run_attempt') or 0)
-        action, reason, lost = decide(jobs, annotations, attempt, current, args.max_attempts)
+        action, reason, lost = decide(jobs, annotations, attempt, current, args.max_attempts, logs=logs)
         if action == 'skip' and lost and reason.startswith('failed for another reason'):
             # Only then is the `needs` graph worth a read: a job that needs a lost one may be its consequence.
             workflow = run_workflow(repo, run, token)
             if workflow:
-                action, reason, lost = decide(jobs, annotations, attempt, current, args.max_attempts, workflow)
+                action, reason, lost = decide(jobs, annotations, attempt, current, args.max_attempts, workflow, logs)
         if action == 'rerun' and run.get('name') in deploy_workflows(os.environ.get('DEPLOY_WORKFLOWS')):
             # Read last, just before the POST: the window in which a newer push can land stays seconds long.
             skip = deploy_guard(run, branch_tip(repo, run.get('head_branch') or '', token))
