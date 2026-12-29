@@ -972,7 +972,9 @@ split by who does it:
 
 **Still needed — Bastien / org-admin, before the first publish:**
 
-- [x] `STUDIO_ARTIFACT_S3`, `REVIEWER_APP_*`, `AUDITS_TG_*` granted to this repo (2026-09-16); `ci / summary` green.
+- [x] `STUDIO_ARTIFACT_S3`, `REVIEWER_APP_*` granted to this repo (2026-09-16); `ci / summary` green.
+      `AUDITS_TG_*` was also granted then, but no workflow here reads it: the repository copies
+      were retired on 2026-12-29, and the organization secret is not selected for this repo.
 - [x] `RELEASE_APP_ID` + `RELEASE_APP_PRIVATE_KEY` granted (2026-09-16); the release App is the
       `main` ruleset's bypass actor. No `NPM_TOKEN` — publishing is trusted-publishing/OIDC only.
 - [ ] Confirm the `@alphabros` npm scope exists and perform the manual 0.1.0 publish (above),
